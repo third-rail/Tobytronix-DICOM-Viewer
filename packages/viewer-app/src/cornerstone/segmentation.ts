@@ -1,4 +1,5 @@
 import * as cornerstoneTools from '@cornerstonejs/tools';
+import type { Types } from '@cornerstonejs/core';
 
 const { segmentation: cornerstoneSegmentation, Enums: csToolsEnums } = cornerstoneTools;
 
@@ -38,4 +39,13 @@ export function showLabelmapAsSurface(
 
 export function removeSegmentationFromViewport(viewportId: string, segmentationId: string) {
   cornerstoneSegmentation.removeSegmentationRepresentations(viewportId, { segmentationId });
+}
+
+export function setSegmentColor(
+  viewportId: string,
+  segmentationId: string,
+  segmentIndex: number,
+  color: Types.Color,
+) {
+  cornerstoneSegmentation.config.color.setSegmentIndexColor(viewportId, segmentationId, segmentIndex, color);
 }

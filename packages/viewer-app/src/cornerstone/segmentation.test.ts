@@ -4,6 +4,7 @@ const addSegmentations = vi.fn();
 const addSurfaceRepresentationToViewport = vi.fn();
 const removeSegmentationRepresentations = vi.fn();
 const getSegmentation = vi.fn();
+const setSegmentIndexColor = vi.fn();
 
 vi.mock('@cornerstonejs/tools', () => ({
   segmentation: {
@@ -11,13 +12,17 @@ vi.mock('@cornerstonejs/tools', () => ({
     addSurfaceRepresentationToViewport,
     removeSegmentationRepresentations,
     state: { getSegmentation },
+    config: { color: { setSegmentIndexColor } },
   },
   Enums: { SegmentationRepresentations: { Labelmap: 'Labelmap', Contour: 'Contour', Surface: 'Surface' } },
 }));
 
-const { segmentationIdForVolume, showLabelmapAsSurface, removeSegmentationFromViewport } = await import(
-  './segmentation'
-);
+const {
+  segmentationIdForVolume,
+  showLabelmapAsSurface,
+  removeSegmentationFromViewport,
+  setSegmentColor,
+} = await import('./segmentation');
 
 describe('segmentationIdForVolume', () => {
   it('derives a deterministic id from the labelmap volume id', () => {
@@ -70,5 +75,15 @@ describe('removeSegmentationFromViewport', () => {
     expect(removeSegmentationRepresentations).toHaveBeenCalledWith('viewport-1', {
       segmentationId: 'segmentation-a',
     });
+  });
+});
+
+describe('setSegmentColor', () => {
+  it('sets the color for a segment index in a viewport', () => {
+    setSegmentColor('viewport-1', 'segmentation-a', 1, [230, 220, 200, 255]);
+
+    expect(setSegmentIndexColor).toHaveBeenCalledWith('viewport-1', 'segmentation-a', 1, [
+      230, 220, 200, 255,
+    ]);
   });
 });
