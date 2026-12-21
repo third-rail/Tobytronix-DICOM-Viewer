@@ -6,7 +6,15 @@ import { ensureCornerstoneInitialized } from '../cornerstone/init';
 import { getOrCreateRenderingEngine } from '../cornerstone/renderingEngine';
 import { getOrCreateVolumeForSeries, volumeIdForSeries } from '../cornerstone/volumes';
 import { VOLUME3D_TOOL_GROUP_ID } from '../cornerstone/toolGroups';
+import { getOrCreateBoneLabelmapForVolume, boneLabelmapVolumeIdForVolume, BONE_SEGMENT_INDEX } from '../cornerstone/boneThreshold';
+import { showLabelmapAsSurface, removeSegmentationFromViewport, segmentationIdForVolume, setSegmentColor } from '../cornerstone/segmentation';
 import { useViewerStore, findSeries } from '../state/store';
+
+// Ivory, matching the shaded-surface look the rendering plan is working toward -- CT bone is the
+// one structure/modality combination simple HU thresholding handles (see boneThreshold.ts); MRI
+// bone and the soft-tissue structures (menisci, cartilage, ligament) need a trained segmentation
+// model and aren't wired in yet.
+const BONE_SURFACE_COLOR: Types.Color = [235, 225, 205, 255];
 
 export const VOLUME_3D_PRESETS = [
   { id: 'CT-Bone', label: 'Bone' },
@@ -54,6 +62,11 @@ export default function Viewport3D({ slotId, seriesInstanceUID, active, onActiva
   const [ambient, setAmbient] = useState(0.2);
   const [diffuse, setDiffuse] = useState(0.9);
   const [specular, setSpecular] = useState(0.3);
+  const [boneSurfaceOn, setBoneSurfaceOn] = useState(false);
+  const [boneSurfaceStatus, setBoneSurfaceStatus] = useState<'idle' | 'building' | 'ready' | 'error'>(
+    'idle',
+  );
+  const isCT = found?.series.modality === 'CT';
 
   useEffect(() => {
     let cancelled = false;
@@ -150,6 +163,46 @@ export default function Viewport3D({ slotId, seriesInstanceUID, active, onActiva
     getOrCreateRenderingEngine().renderViewport(viewportId);
   }, [slicerOn, status, viewportId]);
 
+  useEffect(() => {
+    if (status !== 'ready' || !found || !isCT) return;
+    const sourceVolumeId = volumeIdForSeries(found.series.seriesInstanceUID);
+    const labelmapVolumeId = boneLabelmapVolumeIdForVolume(sourceVolumeId);
+    const segmentationId = segmentationIdForVolume(labelmapVolumeId);
+
+    if (!boneSurfaceOn) {
+      if (boneSurfaceStatus !== 'idle') {
+        removeSegmentationFromViewport(viewportId, segmentationId);
+        setBoneSurfaceStatus('idle');
+        getOrCreateRenderingEngine().renderViewport(viewportId);
+      }
+      return;
+    }
+
+    let cancelled = false;
+    setBoneSurfaceStatus('building');
+
+    (async () => {
+      try {
+        const sourceVolume = await getOrCreateVolumeForSeries(found.series);
+        const builtLabelmapVolumeId = await getOrCreateBoneLabelmapForVolume(sourceVolume);
+        if (cancelled) return;
+
+        showLabelmapAsSurface(viewportId, segmentationId, builtLabelmapVolumeId);
+        setSegmentColor(viewportId, segmentationId, BONE_SEGMENT_INDEX, BONE_SURFACE_COLOR);
+        setBoneSurfaceStatus('ready');
+        getOrCreateRenderingEngine().renderViewport(viewportId);
+      } catch (err) {
+        console.error('Failed to build CT bone surface', err);
+        if (!cancelled) setBoneSurfaceStatus('error');
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [boneSurfaceOn, status, viewportId, isCT]);
+
   if (!found) {
     return <div className="viewport-pane" onClick={onActivate} />;
   }
@@ -190,6 +243,16 @@ export default function Viewport3D({ slotId, seriesInstanceUID, active, onActiva
         >
           Lighting
         </button>
+        {isCT && (
+          <button
+            type="button"
+            className={boneSurfaceOn ? 'toggle-on' : ''}
+            onClick={() => setBoneSurfaceOn((v) => !v)}
+            title="Shaded bone surface from a CT intensity threshold"
+          >
+            {boneSurfaceStatus === 'building' ? 'Bone…' : 'Bone Surface'}
+          </button>
+        )}
       </div>
       {lightingOpen && (
         <div className="viewport-3d-lighting" onClick={(e) => e.stopPropagation()}>
@@ -233,6 +296,9 @@ export default function Viewport3D({ slotId, seriesInstanceUID, active, onActiva
       )}
       {status === 'loading' && <div className="viewport-status">Building volume…</div>}
       {status === 'error' && <div className="viewport-status error">Could not render volume</div>}
+      {boneSurfaceStatus === 'error' && (
+        <div className="viewport-status error">Could not build bone surface</div>
+      )}
     </div>
   );
 }

@@ -7,6 +7,7 @@
     "packages/*"
   ],
   "scripts": {
+    "postinstall": "patch-package",
     "dev": "npm run dev --workspace packages/viewer-app",
     "build": "npm run build --workspace packages/viewer-app",
     "dev:electron": "npm run dev --workspace packages/desktop-shell",
@@ -16,5 +17,8 @@
     "lint": "npm run lint --workspace packages/viewer-app",
     "typecheck": "npm run typecheck --workspace packages/viewer-app",
     "test": "npm run test --workspace packages/viewer-app"
+  },
+  "devDependencies": {
+    "patch-package": "^8.0.1"
   }
 }
