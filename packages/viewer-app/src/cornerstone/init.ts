@@ -2,6 +2,7 @@ import * as core from '@cornerstonejs/core';
 import type { Types } from '@cornerstonejs/core';
 import * as cornerstoneTools from '@cornerstonejs/tools';
 import cornerstoneDICOMImageLoader from '@cornerstonejs/dicom-image-loader';
+import * as polySeg from '@cornerstonejs/polymorphic-segmentation';
 
 export const STREAMING_VOLUME_SCHEME = 'cornerstoneStreamingImageVolume';
 
@@ -15,7 +16,15 @@ export function ensureCornerstoneInitialized(): Promise<void> {
 
   initPromise = (async () => {
     core.init();
-    cornerstoneTools.init();
+    // The polySeg add-on is what lets a LABELMAP segmentation be converted to a SURFACE
+    // representation (and back) -- without it, addSegmentationRepresentations silently has no way
+    // to compute a representation that wasn't given to it directly.
+    //
+    // @cornerstonejs/tools and @cornerstonejs/polymorphic-segmentation publish their own,
+    // structurally slightly different .d.ts for the viewport types their addon config shares
+    // (unrelated to anything in this codebase), so this cast works around a type-only mismatch
+    // between the two packages at matched 5.8.1 versions, not an actual incompatibility.
+    cornerstoneTools.init({ addons: { polySeg } } as unknown as Parameters<typeof cornerstoneTools.init>[0]);
     cornerstoneDICOMImageLoader.init({
       maxWebWorkers: Math.min(4, navigator.hardwareConcurrency || 2),
     });

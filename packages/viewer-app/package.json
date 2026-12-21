@@ -14,6 +14,7 @@
   "dependencies": {
     "@cornerstonejs/core": "^5.8.1",
     "@cornerstonejs/dicom-image-loader": "^5.8.1",
+    "@cornerstonejs/polymorphic-segmentation": "^5.8.1",
     "@cornerstonejs/tools": "^5.8.1",
     "comlink": "^4.4.2",
     "dcmjs": "^0.52.0",
