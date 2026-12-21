@@ -23,6 +23,22 @@ interface Props {
   onActivate: () => void;
 }
 
+/** Applies custom ambient/diffuse/specular shading to a volume viewport's actor, on top of
+ * whatever a preset just set -- `viewport.setProperties({ preset })` always resets shading to the
+ * preset's own baked-in values, so this has to run after every preset change too. */
+function applyVolumeShading(
+  viewport: Types.IVolumeViewport,
+  shading: { ambient: number; diffuse: number; specular: number },
+) {
+  const actor = viewport.getDefaultActor()?.actor as Types.VolumeActor | undefined;
+  const property = actor?.getProperty();
+  if (!property) return;
+  property.setShade(true);
+  property.setAmbient(shading.ambient);
+  property.setDiffuse(shading.diffuse);
+  property.setSpecular(shading.specular);
+}
+
 export default function Viewport3D({ slotId, seriesInstanceUID, active, onActivate }: Props) {
   const elementRef = useRef<HTMLDivElement>(null);
   const viewportId = `viewport-${slotId}`;
@@ -31,6 +47,13 @@ export default function Viewport3D({ slotId, seriesInstanceUID, active, onActiva
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [preset, setPreset] = useState<string>('CT-Bone');
   const [slicerOn, setSlicerOn] = useState(false);
+  const [lightingOpen, setLightingOpen] = useState(false);
+  // Presets ship with fairly flat shading (low ambient/specular). Defaults here add a bit more
+  // contrast between lit and shadowed surface than the raw preset alone, closer to how a shaded
+  // surface model reads; the sliders let a user back that off per case.
+  const [ambient, setAmbient] = useState(0.2);
+  const [diffuse, setDiffuse] = useState(0.9);
+  const [specular, setSpecular] = useState(0.3);
 
   useEffect(() => {
     let cancelled = false;
@@ -63,9 +86,6 @@ export default function Viewport3D({ slotId, seriesInstanceUID, active, onActiva
         }
 
         await setVolumesForViewports(renderingEngine, [{ volumeId }], [viewportId]);
-        const viewport = renderingEngine.getViewport(viewportId) as Types.IVolumeViewport;
-        viewport.setProperties({ preset });
-        renderingEngine.renderViewport(viewportId);
 
         setStatus('ready');
       } catch (err) {
@@ -90,9 +110,11 @@ export default function Viewport3D({ slotId, seriesInstanceUID, active, onActiva
     if (status !== 'ready') return;
     const renderingEngine = getOrCreateRenderingEngine();
     const viewport = renderingEngine.getViewport(viewportId) as Types.IVolumeViewport | undefined;
-    viewport?.setProperties({ preset });
+    if (!viewport) return;
+    viewport.setProperties({ preset });
+    applyVolumeShading(viewport, { ambient, diffuse, specular });
     renderingEngine.renderViewport(viewportId);
-  }, [preset, status, viewportId]);
+  }, [preset, ambient, diffuse, specular, status, viewportId]);
 
   useEffect(() => {
     const toolGroup = cornerstoneTools.ToolGroupManager.getToolGroup(VOLUME3D_TOOL_GROUP_ID);
@@ -161,7 +183,54 @@ export default function Viewport3D({ slotId, seriesInstanceUID, active, onActiva
         >
           Slicer
         </button>
+        <button
+          type="button"
+          className={lightingOpen ? 'toggle-on' : ''}
+          onClick={() => setLightingOpen((v) => !v)}
+        >
+          Lighting
+        </button>
       </div>
+      {lightingOpen && (
+        <div className="viewport-3d-lighting" onClick={(e) => e.stopPropagation()}>
+          <label>
+            <span>Ambient</span>
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.05}
+              value={ambient}
+              onChange={(e) => setAmbient(Number(e.target.value))}
+              aria-label="Ambient light"
+            />
+          </label>
+          <label>
+            <span>Diffuse</span>
+            <input
+              type="range"
+              min={0}
+              max={1.5}
+              step={0.05}
+              value={diffuse}
+              onChange={(e) => setDiffuse(Number(e.target.value))}
+              aria-label="Diffuse light"
+            />
+          </label>
+          <label>
+            <span>Specular</span>
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.05}
+              value={specular}
+              onChange={(e) => setSpecular(Number(e.target.value))}
+              aria-label="Specular highlight"
+            />
+          </label>
+        </div>
+      )}
       {status === 'loading' && <div className="viewport-status">Building volume…</div>}
       {status === 'error' && <div className="viewport-status error">Could not render volume</div>}
     </div>
