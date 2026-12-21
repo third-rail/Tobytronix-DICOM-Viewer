@@ -1,0 +1,11 @@
+diff --git a/node_modules/@icr/polyseg-wasm/dist/index.js b/node_modules/@icr/polyseg-wasm/dist/index.js
+index 59432fe..41eee64 100644
+--- a/node_modules/@icr/polyseg-wasm/dist/index.js
++++ b/node_modules/@icr/polyseg-wasm/dist/index.js
+@@ -1,5 +1,5 @@
+ import launcher from './ICRPolySeg.js';
+-import wasm from './ICRPolySeg.wasm';
++import wasm from './ICRPolySeg.wasm?url';
+ 
+ export default class ICRPolySeg {
+   constructor() {
