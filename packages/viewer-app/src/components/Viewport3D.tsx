@@ -24,6 +24,16 @@ export const VOLUME_3D_PRESETS = [
   { id: 'CT-MIP', label: 'MIP' },
 ] as const;
 
+// Lets a user pick volume-only, surface-only, or both for the structures that have a surface
+// available (today: just the CT bone threshold) -- the per-case control the rendering plan's step
+// 6 asks for, independent of which (or how many) structures are actually segmented.
+const RENDER_MODES = [
+  { id: 'volume', label: 'Volume' },
+  { id: 'surface', label: 'Surface' },
+  { id: 'hybrid', label: 'Hybrid' },
+] as const;
+type RenderMode = (typeof RENDER_MODES)[number]['id'];
+
 interface Props {
   slotId: string;
   seriesInstanceUID: string;
@@ -69,7 +79,7 @@ export default function Viewport3D({ slotId, seriesInstanceUID, active, onActiva
   const [ambient, setAmbient] = useState(0.2);
   const [diffuse, setDiffuse] = useState(0.9);
   const [specular, setSpecular] = useState(0.3);
-  const [boneSurfaceOn, setBoneSurfaceOn] = useState(false);
+  const [renderMode, setRenderMode] = useState<RenderMode>('volume');
   const [boneSurfaceStatus, setBoneSurfaceStatus] = useState<'idle' | 'building' | 'ready' | 'error'>(
     'idle',
   );
@@ -92,7 +102,10 @@ export default function Viewport3D({ slotId, seriesInstanceUID, active, onActiva
             viewportId,
             type: Enums.ViewportType.VOLUME_3D,
             element,
-            defaultOptions: { background: [0, 0, 0] },
+            // Dark navy, closer to the reference picture's background than flat black. The vtk.js
+            // version pinned here has no two-color gradient background API on vtkRenderer (only
+            // setBackground(r,g,b)), so this is a flat color, not an actual gradient.
+            defaultOptions: { background: [0.04, 0.08, 0.18] },
           });
         }
 
@@ -177,14 +190,16 @@ export default function Viewport3D({ slotId, seriesInstanceUID, active, onActiva
     const sourceVolumeId = volumeIdForSeries(found.series.seriesInstanceUID);
     const labelmapVolumeId = boneLabelmapVolumeIdForVolume(sourceVolumeId);
     const segmentationId = segmentationIdForVolume(labelmapVolumeId);
+    const wantsSurface = renderMode !== 'volume';
 
-    if (!boneSurfaceOn) {
-      if (viewport) setVolumeActorVisible(viewport, true);
+    if (viewport) setVolumeActorVisible(viewport, renderMode !== 'surface');
+
+    if (!wantsSurface) {
       if (boneSurfaceStatus !== 'idle') {
         removeSegmentationFromViewport(viewportId, segmentationId);
         setBoneSurfaceStatus('idle');
-        renderingEngine.renderViewport(viewportId);
       }
+      renderingEngine.renderViewport(viewportId);
       return;
     }
 
@@ -199,7 +214,6 @@ export default function Viewport3D({ slotId, seriesInstanceUID, active, onActiva
 
         showLabelmapAsSurface(viewportId, segmentationId, builtLabelmapVolumeId);
         setSegmentColor(viewportId, segmentationId, BONE_SEGMENT_INDEX, BONE_SURFACE_COLOR);
-        if (viewport) setVolumeActorVisible(viewport, false);
         setBoneSurfaceStatus('ready');
         renderingEngine.renderViewport(viewportId);
       } catch (err) {
@@ -212,7 +226,7 @@ export default function Viewport3D({ slotId, seriesInstanceUID, active, onActiva
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [boneSurfaceOn, status, viewportId, isCT]);
+  }, [renderMode, status, viewportId, isCT]);
 
   if (!found) {
     return <div className="viewport-pane" onClick={onActivate} />;
@@ -255,14 +269,18 @@ export default function Viewport3D({ slotId, seriesInstanceUID, active, onActiva
           Lighting
         </button>
         {isCT && (
-          <button
-            type="button"
-            className={boneSurfaceOn ? 'toggle-on' : ''}
-            onClick={() => setBoneSurfaceOn((v) => !v)}
-            title="Shaded bone surface from a CT intensity threshold"
+          <select
+            value={renderMode}
+            onChange={(e) => setRenderMode(e.target.value as RenderMode)}
+            aria-label="Render mode"
+            title="Volume render, a shaded bone surface from a CT intensity threshold, or both"
           >
-            {boneSurfaceStatus === 'building' ? 'Bone…' : 'Bone Surface'}
-          </button>
+            {RENDER_MODES.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.id === renderMode && boneSurfaceStatus === 'building' ? `${m.label}…` : m.label}
+              </option>
+            ))}
+          </select>
         )}
       </div>
       {lightingOpen && (
