@@ -63,6 +63,10 @@ export function createVolume3dToolGroup() {
   toolGroup.setToolActive('Zoom', {
     bindings: [{ mouseButton: MouseBindings.Secondary }, { mouseButton: MouseBindings.Wheel }],
   });
+  // Small annotated-cube widget in the viewport corner, matching the reference picture's
+  // orientation marker -- purely cosmetic, so "enabled" (rendered, no mouse binding) not "active".
+  addToolOnce(toolGroup, 'OrientationMarker');
+  toolGroup.setToolEnabled('OrientationMarker');
   return toolGroup;
 }
 
