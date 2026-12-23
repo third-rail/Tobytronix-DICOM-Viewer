@@ -47,6 +47,13 @@ function applyVolumeShading(
   property.setSpecular(shading.specular);
 }
 
+/** Shows/hides the raw volume render, so the Bone Surface toggle can show just the bone mesh on
+ * black instead of the mesh floating inside the translucent soft-tissue volume underneath it. */
+function setVolumeActorVisible(viewport: Types.IVolumeViewport, visible: boolean) {
+  const actor = viewport.getDefaultActor()?.actor as Types.VolumeActor | undefined;
+  actor?.setVisibility(visible);
+}
+
 export default function Viewport3D({ slotId, seriesInstanceUID, active, onActivate }: Props) {
   const elementRef = useRef<HTMLDivElement>(null);
   const viewportId = `viewport-${slotId}`;
@@ -165,15 +172,18 @@ export default function Viewport3D({ slotId, seriesInstanceUID, active, onActiva
 
   useEffect(() => {
     if (status !== 'ready' || !found || !isCT) return;
+    const renderingEngine = getOrCreateRenderingEngine();
+    const viewport = renderingEngine.getViewport(viewportId) as Types.IVolumeViewport | undefined;
     const sourceVolumeId = volumeIdForSeries(found.series.seriesInstanceUID);
     const labelmapVolumeId = boneLabelmapVolumeIdForVolume(sourceVolumeId);
     const segmentationId = segmentationIdForVolume(labelmapVolumeId);
 
     if (!boneSurfaceOn) {
+      if (viewport) setVolumeActorVisible(viewport, true);
       if (boneSurfaceStatus !== 'idle') {
         removeSegmentationFromViewport(viewportId, segmentationId);
         setBoneSurfaceStatus('idle');
-        getOrCreateRenderingEngine().renderViewport(viewportId);
+        renderingEngine.renderViewport(viewportId);
       }
       return;
     }
@@ -189,8 +199,9 @@ export default function Viewport3D({ slotId, seriesInstanceUID, active, onActiva
 
         showLabelmapAsSurface(viewportId, segmentationId, builtLabelmapVolumeId);
         setSegmentColor(viewportId, segmentationId, BONE_SEGMENT_INDEX, BONE_SURFACE_COLOR);
+        if (viewport) setVolumeActorVisible(viewport, false);
         setBoneSurfaceStatus('ready');
-        getOrCreateRenderingEngine().renderViewport(viewportId);
+        renderingEngine.renderViewport(viewportId);
       } catch (err) {
         console.error('Failed to build CT bone surface', err);
         if (!cancelled) setBoneSurfaceStatus('error');
