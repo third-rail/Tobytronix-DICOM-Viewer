@@ -23,6 +23,7 @@ export default function ViewportSlot({ slot }: Props) {
   if (!slot.seriesInstanceUID || slot.kind === 'empty') {
     return (
       <div className={`viewport-pane empty ${active ? 'active' : ''}`} onClick={onActivate}>
+        {active && <div className="viewport-active-ring" />}
         <span>Select a series from the left panel to load it here</span>
       </div>
     );

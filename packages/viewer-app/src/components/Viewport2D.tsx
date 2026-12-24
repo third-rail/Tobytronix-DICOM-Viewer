@@ -31,6 +31,8 @@ export default function Viewport2D({ slotId, seriesInstanceUID, active, onActiva
   const elementRef = useRef<HTMLDivElement>(null);
   const viewportId = `viewport-${slotId}`;
   const studies = useViewerStore((s) => s.studies);
+  const setSlotInverted = useViewerStore((s) => s.setSlotInverted);
+  const isInverted = useViewerStore((s) => s.invertedSlotIds[slotId] ?? false);
   const found = findSeries(studies, seriesInstanceUID);
   const [overlay, setOverlay] = useState<{
     index: number;
@@ -161,6 +163,7 @@ export default function Viewport2D({ slotId, seriesInstanceUID, active, onActiva
             voiRange: props.voiRange,
             sliceIndex: vp.getCurrentImageIdIndex(),
           });
+          setSlotInverted(slotId, props.invert ?? false);
         }
 
         const onImageChanged = () => updateOverlay(viewport);
@@ -206,11 +209,13 @@ export default function Viewport2D({ slotId, seriesInstanceUID, active, onActiva
       onMouseLeave={handlePointerLeave}
     >
       <div ref={elementRef} className="viewport-canvas-host" />
+      {active && <div className="viewport-active-ring" />}
       <ViewportOverlay
         study={found.study}
         series={found.series}
         overlay={overlay}
         pixelReadout={pixelReadout}
+        isInverted={isInverted}
         onResetView={handleResetView}
       />
       {status === 'loading' && <div className="viewport-status">Loading image…</div>}
@@ -242,12 +247,14 @@ function ViewportOverlay({
   series,
   overlay,
   pixelReadout,
+  isInverted,
   onResetView,
 }: {
   study: DicomStudy;
   series: DicomSeries;
   overlay: { index: number; count: number; wc: number; ww: number; zoom: number; scaleBar: ScaleBarResult | null };
   pixelReadout: number | null;
+  isInverted: boolean;
   onResetView: (event: React.MouseEvent) => void;
 }) {
   return (
@@ -258,6 +265,7 @@ function ViewportOverlay({
         <div>
           {series.modality} · {series.seriesDescription}
         </div>
+        {isInverted && <div className="inverted-badge">INVERTED</div>}
       </div>
       <div className="overlay-corner top-right">
         <div>{study.studyDate}</div>

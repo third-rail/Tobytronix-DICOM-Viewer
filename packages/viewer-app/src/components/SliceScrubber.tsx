@@ -18,6 +18,9 @@ interface Props {
   count: number;
   /** Called with the number of slices to move (current -> target), so the caller can hand it straight to viewport.scroll(). */
   onSeek: (delta: number) => void;
+  /** MPR panes also show a bottom orientation letter centered at the same edge -- set this there
+   * so the scrubber sits above it instead of on top of it. */
+  clearsBottomLabel?: boolean;
 }
 
 /**
@@ -26,7 +29,7 @@ interface Props {
  * users without precise wheel control jump to a slice directly, or step through the series
  * automatically, and gives a visual sense of where the current slice sits in the stack.
  */
-export default function SliceScrubber({ slotId, viewportId, index, count, onSeek }: Props) {
+export default function SliceScrubber({ slotId, viewportId, index, count, onSeek, clearsBottomLabel }: Props) {
   const [isPlaying, setIsPlaying] = useState(false);
 
   function togglePlay() {
@@ -73,7 +76,10 @@ export default function SliceScrubber({ slotId, viewportId, index, count, onSeek
   }
 
   return (
-    <div className="slice-scrubber-bar" onClick={(event) => event.stopPropagation()}>
+    <div
+      className={`slice-scrubber-bar ${clearsBottomLabel ? 'clears-bottom-label' : ''}`}
+      onClick={(event) => event.stopPropagation()}
+    >
       <button
         type="button"
         className="slice-play-button"
