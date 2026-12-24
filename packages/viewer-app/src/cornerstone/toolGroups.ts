@@ -19,6 +19,24 @@ const REFERENCE_LINE_COLOR_BY_KIND: Partial<Record<ViewportKind, string>> = {
 };
 const DEFAULT_REFERENCE_LINE_COLOR = 'rgb(0, 214, 143)';
 
+// ArrowAnnotateTool's own default getTextCallback/changeTextCallback use the browser's
+// window.prompt(), which doesn't work in Electron (unimplemented there -- it returns immediately
+// with no dialog shown at all, so the Windows desktop app silently never let a label be typed) and
+// can be suppressed by a browser's own popup/dialog blocking. Routed through the app's own
+// in-app prompt (ArrowLabelPrompt.tsx via the store) instead, so it works the same on both targets.
+const ARROW_ANNOTATE_CONFIG = {
+  getTextCallback: (doneChangingTextCallback: (text: string | null) => void) => {
+    useViewerStore.getState().requestArrowLabel('', doneChangingTextCallback);
+  },
+  changeTextCallback: (
+    annotation: { data?: { label?: string } },
+    _eventData: unknown,
+    doneChangingTextCallback: (text: string | null) => void,
+  ) => {
+    useViewerStore.getState().requestArrowLabel(annotation.data?.label ?? '', doneChangingTextCallback);
+  },
+};
+
 /** viewportId is always `viewport-${slotId}` (see Viewport2D/ViewportMPR) -- look the slot back up to find its MPR kind. */
 function getReferenceLineColorForViewport(viewportId: string): string {
   const slotId = viewportId.replace(/^viewport-/, '');
@@ -56,7 +74,7 @@ export function createStackToolGroup() {
   addToolOnce(toolGroup, 'Angle');
   addLegacyRectangleRoiOnce(toolGroup);
   addToolOnce(toolGroup, 'EllipticalROI');
-  addToolOnce(toolGroup, 'ArrowAnnotate');
+  addToolOnce(toolGroup, 'ArrowAnnotate', ARROW_ANNOTATE_CONFIG);
   applyDefaultBindings(toolGroup);
   return toolGroup;
 }
@@ -132,21 +150,54 @@ export function setPrimaryTool(toolGroupId: string, toolName: PrimaryToolName) {
   for (const name of ANNOTATION_TOOL_NAMES) {
     if (!toolGroup.hasTool(name)) continue;
     if (name === toolName) continue;
-    // Pan and Zoom keep working on their fixed secondary/auxiliary buttons no matter which tool
-    // is primary -- setToolPassive() only strips their *primary*-button binding (Cornerstone3D's
-    // default "passive" behavior removes just the primary binding, and leaves a tool Active on
-    // whatever bindings remain), so excluding them here is just avoiding a no-op call, not
-    // actually required for correctness.
+    // Every other tool must be passivated here, Pan and Zoom included. setToolActive() *merges*
+    // bindings with whatever a tool already had (Cornerstone3D's own behavior -- see
+    // ToolGroup.setToolActive), so the moment Pan or Zoom is ever picked as the primary tool
+    // itself, the call below adds a primary-button binding on top of their fixed
+    // auxiliary/secondary one. An earlier version of this loop skipped Pan/Zoom entirely
+    // (reasoning that setToolPassive() only strips the primary binding, so skipping them was
+    // "just avoiding a no-op") -- that reasoning only holds before Pan/Zoom ever gain a primary
+    // binding. Once a user picks Pan or Zoom from the toolbar even once, skipping them here left
+    // that extra primary binding in place forever after, so Pan/Zoom silently kept responding to
+    // left-drag (and WindowLevel's/Length's/every other tool's own primary binding fought Pan's)
+    // no matter which tool the toolbar showed as selected afterward. setToolPassive() only ever
+    // strips a tool's *primary*-button binding and leaves any other binding (Pan's auxiliary,
+    // Zoom's secondary) untouched, so passivating them here is safe and is what actually fixes it.
     //
-    // WindowLevel must NOT be excluded, though: unlike Pan/Zoom it has no binding of its own
-    // beyond primary, so if it's left active here (as it used to be) it stays permanently bound
-    // to the primary button -- and because it's the first tool ever activated (at tool-group
-    // creation), Cornerstone3D's mouse dispatcher picks it as *the* tool for every primary-button
-    // click/drag no matter what's selected. That silently broke every other primary tool
-    // (Length, Angle, ROI tools, Zoom via primary, ...) -- clicks and drags always ended up
-    // adjusting window/level instead of doing what the selected tool does.
-    if (name === 'Pan' || name === 'Zoom') continue;
-    toolGroup.setToolPassive(name);
+    // WindowLevel must be passivated too, for a similar reason: unlike Pan/Zoom it has no binding
+    // of its own beyond primary, so if it's left active (as it used to be) it stays permanently
+    // bound to the primary button -- and because it's the first tool ever activated (at
+    // tool-group creation), Cornerstone3D's mouse dispatcher picks it as *the* tool for every
+    // primary-button click/drag no matter what's selected. That silently broke every other
+    // primary tool (Length, Angle, ROI tools, ...) -- clicks and drags always ended up adjusting
+    // window/level instead of doing what the selected tool does.
+    //
+    // Each call is wrapped individually: a tool's own deactivation bookkeeping can throw (observed
+    // with Crosshairs, whose passivation hook recomputes reference lines across every linked MPR
+    // viewport). An uncaught throw here would abort this whole loop -- including the
+    // toolGroup.setToolActive(toolName, ...) call below -- leaving the tool the user actually
+    // picked never activated, and whatever was active before (Crosshairs, in the observed case)
+    // stuck bound to the primary button. Crosshairs' own dragging behavior is easily mistaken for
+    // panning, which is exactly the symptom this produced. One tool's failure here must never
+    // block switching to the tool the user asked for.
+    try {
+      // Crosshairs gets setToolDisabled, not setToolPassive, when another tool takes over.
+      // CrosshairsTool.onSetToolPassive leaves its reference-line annotations drawn (only
+      // onSetToolDisabled removes them), so passivating it like every other tool would leave the
+      // crosshair lines sitting on every MPR pane after switching to, say, Length. Disabling it
+      // does NOT reset the tilt/rotation or slab thickness a reader has dialed in on any plane --
+      // those live on each viewport's own camera/slab-thickness properties (set via
+      // viewport.setCamera/setSlabThickness), not on the annotation -- so picking Crosshairs again
+      // later rebuilds the lines from whatever tilt/thickness is still there. Only its own
+      // resetCrosshairs() (wired to the app's reset-view action) touches the camera itself.
+      if (name === 'Crosshairs') {
+        toolGroup.setToolDisabled(name);
+      } else {
+        toolGroup.setToolPassive(name);
+      }
+    } catch (err) {
+      console.error(`setPrimaryTool: failed to deactivate ${name} while switching to ${toolName}`, err);
+    }
   }
 
   toolGroup.setToolActive(toolName, { bindings: [{ mouseButton: MouseBindings.Primary }] });

@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { useRef } from 'react';
 import { useViewerStore, findSeries } from '../state/store';
 import type { LayoutPreset, ViewportKind } from '../state/store';
 import { setPrimaryTool, STACK_TOOL_GROUP_ID, MPR_TOOL_GROUP_ID } from '../cornerstone/toolGroups';
@@ -27,6 +28,7 @@ import {
   IconWindowLevel,
   IconZoom,
 } from './icons';
+import VersionLabel from './VersionLabel';
 
 /** Slot kinds that are plain VOI-windowed views (window/level presets and invert both apply here) -- the 3D volume-render viewport uses a different, non-VOI rendering model instead. */
 const VOI_CAPABLE_KINDS: ViewportKind[] = ['stack', 'mpr-axial', 'mpr-sagittal', 'mpr-coronal'];
@@ -133,10 +135,46 @@ export default function Toolbar() {
   const invertedSlotIds = useViewerStore((s) => s.invertedSlotIds);
   const isActiveInverted = !!activeSlotId && (invertedSlotIds[activeSlotId] ?? false);
 
+  // Crosshairs is the only toolbar tool that's a real on/off toggle rather than a straight pick
+  // from the list -- every other tool is "radio button" style (picking one always just makes it
+  // the one active tool), so clicking the already-active one is a no-op for them, but Toby
+  // expects clicking Crosshairs again to turn it off and go back to whatever he was using before,
+  // not stay stuck on. Remembered only in this ref (not the store) since it's pure toolbar-click
+  // bookkeeping, not state any other part of the app needs to read.
+  const toolBeforeCrosshairsRef = useRef<PrimaryToolName>('WindowLevel');
+
   function handleToolSelect(tool: PrimaryToolName) {
+    if (tool === 'Crosshairs' && primaryTool === 'Crosshairs') {
+      handleToolSelect(toolBeforeCrosshairsRef.current);
+      return;
+    }
+    if (tool === 'Crosshairs') {
+      toolBeforeCrosshairsRef.current = primaryTool;
+    }
     setPrimaryToolInStore(tool);
     setPrimaryTool(STACK_TOOL_GROUP_ID, tool);
     setPrimaryTool(MPR_TOOL_GROUP_ID, tool);
+  }
+
+  // Crosshairs only does anything in the MPR + 3D layout -- the MPR tool group is the only one
+  // it's ever added to (see toolGroups.ts) -- so the button is disabled everywhere else instead
+  // of sitting there pickable but inert.
+  const crosshairsAvailable = layout === 'mpr3d';
+
+  function handleLayoutChange(nextLayout: LayoutPreset) {
+    if (primaryTool === 'Crosshairs' && nextLayout !== 'mpr3d') {
+      // Leaving MPR + 3D: Crosshairs can't do anything without MPR panes, so release it back to
+      // whatever was active before it, the same way turning it off by clicking it again does --
+      // otherwise left-drag would silently do nothing in the new layout.
+      handleToolSelect(toolBeforeCrosshairsRef.current);
+    } else if (primaryTool === 'Crosshairs' && nextLayout === 'mpr3d') {
+      // Defense in depth for entering MPR + 3D: Crosshairs is now disabled outside this layout,
+      // so it can't normally still be selected here, but this keeps the invariant (Crosshairs is
+      // only ever on because it was picked after the MPR panes existed) true even if primaryTool
+      // somehow carried a stale 'Crosshairs' through -- e.g. a layout change fired twice in a row.
+      handleToolSelect('WindowLevel');
+    }
+    setLayout(nextLayout);
   }
 
   return (
@@ -157,12 +195,15 @@ export default function Toolbar() {
         <span className="toolbar-group-label">View</span>
         {VIEWING_TOOLS.map((tool) => {
           const Icon = TOOL_ICONS[tool];
+          const disabled = tool === 'Crosshairs' && !crosshairsAvailable;
           return (
             <ToolButton
               key={tool}
               icon={<Icon />}
               label={TOOL_LABELS[tool]}
               active={primaryTool === tool}
+              disabled={disabled}
+              title={disabled ? 'Needs the MPR + 3D layout' : undefined}
               onClick={() => handleToolSelect(tool)}
               title={TOOL_TOOLTIPS[tool]}
             />
@@ -223,7 +264,7 @@ export default function Toolbar() {
       <div className="toolbar-group toolbar-group-layout" role="group" aria-label="Layout">
         <label className="layout-picker">
           Layout
-          <select value={layout} onChange={(e) => setLayout(e.target.value as LayoutPreset)}>
+          <select value={layout} onChange={(e) => handleLayoutChange(e.target.value as LayoutPreset)}>
             {LAYOUTS.map((l) => (
               <option key={l.id} value={l.id}>
                 {l.label}
@@ -266,6 +307,7 @@ export default function Toolbar() {
           title="Toggle the measurements panel"
         />
       </div>
+      <VersionLabel />
     </div>
   );
 }

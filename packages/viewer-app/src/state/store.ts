@@ -38,6 +38,14 @@ function persistPanelWidths(left: number, right: number) {
 
 export type ViewportKind = 'empty' | 'stack' | 'mpr-axial' | 'mpr-sagittal' | 'mpr-coronal' | 'volume3d';
 
+export const PLAYBACK_FPS_MIN = 1;
+export const PLAYBACK_FPS_MAX = 30;
+export const PLAYBACK_FPS_DEFAULT = 10;
+
+export function clampPlaybackFps(fps: number): number {
+  return Math.min(PLAYBACK_FPS_MAX, Math.max(PLAYBACK_FPS_MIN, Math.round(fps)));
+}
+
 export interface ViewportSlot {
   id: string;
   kind: ViewportKind;
@@ -45,11 +53,17 @@ export interface ViewportSlot {
   seriesInstanceUID?: string;
 }
 
-/** What's remembered per series so re-selecting it (into any slot) restores where you left off, instead of resetting to the image's native defaults every time. */
+/** What's remembered per series so re-selecting it (into any slot) restores where you left off,
+ * instead of resetting to the image's native defaults every time. Window/level is a property of
+ * the series' own pixel data, so it's shared across every plane that shows it (the 2D stack, and
+ * each MPR reformat) -- but a slice index is specific to one plane's own axis: axial, sagittal and
+ * coronal reformats of the same volume each have an unrelated slice count (e.g. 28 vs. 512 vs.
+ * 512), so one plane's index must never be read back as another's, and each is kept under its own
+ * key. */
 export interface SeriesViewMemory {
   voiRange?: { lower: number; upper: number };
-  /** 0-based slice/frame index. */
-  sliceIndex?: number;
+  /** 0-based slice/frame index, keyed by the plane that remembered it. */
+  sliceIndexByPlane: Partial<Record<ViewportKind, number>>;
 }
 
 export type LayoutPreset = '1x1' | '1x2' | '2x2' | '2x3' | 'mpr3d';
@@ -89,6 +103,19 @@ interface ViewerState {
    * state for the active pane. */
   invertedSlotIds: Record<string, boolean>;
 
+  /** Frames per second for play/pause auto-advance (SliceScrubber, both the 2D stack and every
+   * MPR pane) -- a single global rate, user-adjustable via the toolbar. */
+  playbackFps: number;
+  /** Which slots are marked to play together: pressing play on any one of two or more linked,
+   * currently-loaded slots starts/stops all of them at once, each looping at its own slice count
+   * (axial's 28 vs. sagittal/coronal's 512, say) but the same shared fps. A slot not in this set
+   * plays on its own, unaffected by any other slot's play/pause -- today's behavior. */
+  linkedPlaybackSlotIds: Record<string, boolean>;
+  /** Whether the linked group (above) is currently playing -- a single shared flag, since linked
+   * slots start and stop together; a slot not in linkedPlaybackSlotIds tracks its own play state
+   * locally instead (in SliceScrubber), not here. */
+  isLinkedPlaybackPlaying: boolean;
+
   primaryTool: PrimaryToolName;
   leftPanelOpen: boolean;
   rightPanelOpen: boolean;
@@ -98,6 +125,11 @@ interface ViewerState {
   measurements: Measurement[];
 
   seriesViewMemory: Record<string, SeriesViewMemory>;
+
+  /** A pending Arrow-annotation label prompt, shown by ArrowLabelPrompt -- not window.prompt(),
+   * which Electron's renderer doesn't implement (it's a no-op there), and which can be silently
+   * dismissed by a browser's popup/dialog suppression. Null when no prompt is open. */
+  arrowLabelRequest: { initialValue: string; resolve: (value: string | null) => void } | null;
 
   setLoading: (loading: boolean) => void;
   setLoadError: (error: string | null) => void;
@@ -111,6 +143,9 @@ interface ViewerState {
   assignSeriesToAllSlots: (seriesInstanceUID: string) => void;
   setActiveSlot: (slotId: string) => void;
   setSlotInverted: (slotId: string, inverted: boolean) => void;
+  setPlaybackFps: (fps: number) => void;
+  setSlotPlaybackLinked: (slotId: string, linked: boolean) => void;
+  setLinkedPlaybackPlaying: (playing: boolean) => void;
 
   setPrimaryTool: (tool: PrimaryToolName) => void;
   toggleLeftPanel: () => void;
@@ -120,10 +155,23 @@ interface ViewerState {
 
   setMeasurements: (measurements: Measurement[]) => void;
 
-  /** Merges a patch into a series' remembered view (window/level, slice) -- called as the user changes either, so re-selecting the series later restores them. */
-  rememberSeriesView: (seriesInstanceUID: string, patch: Partial<SeriesViewMemory>) => void;
-  /** Clears a series' remembered view, e.g. when its pane is reset back to the image's loaded defaults. */
-  forgetSeriesView: (seriesInstanceUID: string) => void;
+  /** Merges a patch into a series' remembered view (window/level, slice) -- called as the user
+   * changes either, so re-selecting the series later restores them. `kind` is the plane doing the
+   * remembering: voiRange is stored shared across all of a series' planes, but sliceIndex is
+   * stored only under that plane's own key. */
+  rememberSeriesView: (
+    seriesInstanceUID: string,
+    kind: ViewportKind,
+    patch: { voiRange?: SeriesViewMemory['voiRange']; sliceIndex?: number },
+  ) => void;
+  /** Clears one plane's remembered slice index, e.g. when that pane is reset back to the image's
+   * loaded defaults -- leaves the shared voiRange and every other plane's remembered slice alone. */
+  forgetSeriesView: (seriesInstanceUID: string, kind: ViewportKind) => void;
+
+  /** Opens the Arrow label prompt; resolve is called with the typed text, or null if cancelled. */
+  requestArrowLabel: (initialValue: string, resolve: (value: string | null) => void) => void;
+  /** Closes the Arrow label prompt, resolving its pending promise with the given value. */
+  resolveArrowLabel: (value: string | null) => void;
 }
 
 export const useViewerStore = create<ViewerState>((set, get) => ({
@@ -135,6 +183,9 @@ export const useViewerStore = create<ViewerState>((set, get) => ({
   slots: buildSlotsForLayout('2x2'),
   activeSlotId: 'slot-0',
   invertedSlotIds: {},
+  playbackFps: PLAYBACK_FPS_DEFAULT,
+  linkedPlaybackSlotIds: {},
+  isLinkedPlaybackPlaying: false,
 
   primaryTool: 'WindowLevel',
   leftPanelOpen: true,
@@ -145,6 +196,8 @@ export const useViewerStore = create<ViewerState>((set, get) => ({
   measurements: [],
 
   seriesViewMemory: {},
+
+  arrowLabelRequest: null,
 
   setLoading: (loading) => set({ isLoading: loading }),
   setLoadError: (error) => set({ loadError: error }),
@@ -199,6 +252,23 @@ export const useViewerStore = create<ViewerState>((set, get) => ({
   setSlotInverted: (slotId, inverted) =>
     set((state) => ({ invertedSlotIds: { ...state.invertedSlotIds, [slotId]: inverted } })),
 
+  setPlaybackFps: (fps) => set({ playbackFps: clampPlaybackFps(fps) }),
+
+  setSlotPlaybackLinked: (slotId, linked) =>
+    set((state) => {
+      const linkedPlaybackSlotIds = { ...state.linkedPlaybackSlotIds, [slotId]: linked };
+      // Unlinking down to fewer than two slots leaves nothing to play "together" -- stop so a
+      // lone linked slot doesn't keep auto-advancing on its own with no way to pause it (its
+      // play button now reads its own local state, which SliceScrubber's effect will sync to).
+      const stillLinked = Object.values(linkedPlaybackSlotIds).filter(Boolean).length;
+      return {
+        linkedPlaybackSlotIds,
+        isLinkedPlaybackPlaying: stillLinked >= 2 ? state.isLinkedPlaybackPlaying : false,
+      };
+    }),
+
+  setLinkedPlaybackPlaying: (playing) => set({ isLinkedPlaybackPlaying: playing }),
+
   setPrimaryTool: (tool) => set({ primaryTool: tool }),
   toggleLeftPanel: () => set((s) => ({ leftPanelOpen: !s.leftPanelOpen })),
   toggleRightPanel: () => set((s) => ({ rightPanelOpen: !s.rightPanelOpen })),
@@ -219,19 +289,41 @@ export const useViewerStore = create<ViewerState>((set, get) => ({
 
   setMeasurements: (measurements) => set({ measurements }),
 
-  rememberSeriesView: (seriesInstanceUID, patch) =>
-    set((state) => ({
-      seriesViewMemory: {
-        ...state.seriesViewMemory,
-        [seriesInstanceUID]: { ...state.seriesViewMemory[seriesInstanceUID], ...patch },
-      },
-    })),
-
-  forgetSeriesView: (seriesInstanceUID) =>
+  rememberSeriesView: (seriesInstanceUID, kind, patch) =>
     set((state) => {
-      if (!(seriesInstanceUID in state.seriesViewMemory)) return state;
-      const { [seriesInstanceUID]: _removed, ...rest } = state.seriesViewMemory;
-      return { seriesViewMemory: rest };
+      const existing = state.seriesViewMemory[seriesInstanceUID];
+      return {
+        seriesViewMemory: {
+          ...state.seriesViewMemory,
+          [seriesInstanceUID]: {
+            voiRange: patch.voiRange ?? existing?.voiRange,
+            sliceIndexByPlane:
+              patch.sliceIndex === undefined
+                ? (existing?.sliceIndexByPlane ?? {})
+                : { ...existing?.sliceIndexByPlane, [kind]: patch.sliceIndex },
+          },
+        },
+      };
+    }),
+
+  forgetSeriesView: (seriesInstanceUID, kind) =>
+    set((state) => {
+      const existing = state.seriesViewMemory[seriesInstanceUID];
+      if (!existing) return state;
+      const { [kind]: _removed, ...restSlices } = existing.sliceIndexByPlane;
+      return {
+        seriesViewMemory: {
+          ...state.seriesViewMemory,
+          [seriesInstanceUID]: { voiRange: existing.voiRange, sliceIndexByPlane: restSlices },
+        },
+      };
+    }),
+
+  requestArrowLabel: (initialValue, resolve) => set({ arrowLabelRequest: { initialValue, resolve } }),
+  resolveArrowLabel: (value) =>
+    set((state) => {
+      state.arrowLabelRequest?.resolve(value);
+      return { arrowLabelRequest: null };
     }),
 }));
 

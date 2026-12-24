@@ -151,6 +151,24 @@ input {
   flex-direction: column;
 }
 
+.version-label {
+  align-self: center;
+  margin: 0 8px;
+  font-size: 10px;
+  color: rgba(216, 230, 255, 0.45);
+  pointer-events: none;
+  user-select: none;
+  white-space: nowrap;
+}
+
+/* Only on the empty-state screen, which has no toolbar for the label to sit in. */
+.version-label-floating {
+  position: fixed;
+  right: 6px;
+  bottom: 4px;
+  z-index: 1;
+}
+
 .toolbar {
   display: flex;
   align-items: stretch;
@@ -785,8 +803,16 @@ body.resizing-panel {
   pointer-events: auto;
 }
 
-.slice-play-button {
+.slice-play-button,
+.slice-link-button {
   padding: 2px 6px;
+}
+
+.slice-fps-input {
+  width: 34px;
+  padding: 1px 2px;
+  font-size: 11px;
+  text-align: center;
 }
 
 .slice-scrubber {
@@ -817,6 +843,73 @@ body.resizing-panel {
 
 .viewport-reset-button:hover {
   background: rgba(255, 255, 255, 0.15);
+}
+
+.arrow-label-prompt-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 100;
+}
+
+.arrow-label-prompt {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: var(--bg-2);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 16px;
+  min-width: 280px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+}
+
+.arrow-label-prompt label {
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.arrow-label-prompt input {
+  background: var(--bg-1);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--text);
+  padding: 6px 8px;
+  font-size: 13px;
+}
+
+.arrow-label-prompt input:focus {
+  outline: 1px solid var(--accent-glow);
+}
+
+.arrow-label-prompt-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.arrow-label-prompt-actions button {
+  background: var(--bg-3);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--text);
+  padding: 6px 12px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.arrow-label-prompt-actions button:hover {
+  background: var(--accent-dim);
+}
+
+.arrow-label-prompt-actions button[type='submit'] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--bg-0);
+  font-weight: 600;
 }
 
 .orientation-label {
@@ -887,6 +980,46 @@ body.resizing-panel {
 }
 
 .viewport-3d-lighting input[type='range'] {
+  flex: 1;
+}
+
+.viewport-3d-movie {
+  position: absolute;
+  bottom: 38px;
+  right: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  background: rgba(0, 0, 0, 0.55);
+  padding: 8px 10px;
+  border-radius: 6px;
+  min-width: 140px;
+}
+
+.viewport-3d-movie-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.viewport-3d-movie-row select {
+  flex: 1;
+}
+
+.viewport-3d-movie label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-dim);
+  font-size: 11px;
+}
+
+.viewport-3d-movie label span {
+  width: 52px;
+  flex-shrink: 0;
+}
+
+.viewport-3d-movie input[type='range'] {
   flex: 1;
 }
 

@@ -68,10 +68,15 @@ export default function ViewportMPR({ slotId, seriesInstanceUID, kind, active, o
     const viewport = viewportRef.current;
     if (!viewport || !found) return;
     viewport.resetCamera();
+    // resetCamera() already restores the plane's default tilt (its resetRotation option defaults
+    // to true), but it only ever initializes slab thickness on an actor that has none yet -- once
+    // Crosshairs' square handles have set one, resetCamera() leaves it alone. Reset this
+    // explicitly too, so this button actually undoes everything Crosshairs can change on a plane.
+    viewport.resetSlabThickness();
     viewport.setProperties({ voiRange: originalVoiRangeRef.current, invert: false });
     const delta = originalSliceIndexRef.current - viewport.getCurrentImageIdIndex();
     if (delta !== 0) viewport.scroll(delta);
-    useViewerStore.getState().forgetSeriesView(found.series.seriesInstanceUID);
+    useViewerStore.getState().forgetSeriesView(found.series.seriesInstanceUID, kind);
     viewport.render();
   }
 
@@ -147,8 +152,9 @@ export default function ViewportMPR({ slotId, seriesInstanceUID, kind, active, o
         if (memory?.voiRange) {
           viewport.setProperties({ voiRange: memory.voiRange });
         }
-        if (memory?.sliceIndex !== undefined) {
-          const delta = memory.sliceIndex - viewport.getCurrentImageIdIndex();
+        const rememberedSliceIndex = memory?.sliceIndexByPlane?.[kind];
+        if (rememberedSliceIndex !== undefined) {
+          const delta = rememberedSliceIndex - viewport.getCurrentImageIdIndex();
           if (delta !== 0) viewport.scroll(delta);
         }
         viewport.render();
@@ -160,7 +166,7 @@ export default function ViewportMPR({ slotId, seriesInstanceUID, kind, active, o
             count: volume.dimensions?.[DIMENSION_INDEX_BY_KIND[kind]] ?? volume.numFrames ?? 0,
           });
           setEdgeLabels(computeEdgeOrientationLabels(viewport.getCamera()));
-          useViewerStore.getState().rememberSeriesView(found.series.seriesInstanceUID, {
+          useViewerStore.getState().rememberSeriesView(found.series.seriesInstanceUID, kind, {
             voiRange: viewport.getProperties()?.voiRange,
             sliceIndex: viewport.getCurrentImageIdIndex(),
           });
@@ -232,7 +238,7 @@ export default function ViewportMPR({ slotId, seriesInstanceUID, kind, active, o
               {sliceInfo.index}/{sliceInfo.count}
             </div>
           )}
-          <button type="button" className="viewport-reset-button" onClick={handleResetView} aria-label="Reset view">
+          <button type="button" className="viewport-reset-button" onClick={handleResetView} aria-label="Reset view" title="Reset view">
             <IconResetView />
           </button>
         </div>
