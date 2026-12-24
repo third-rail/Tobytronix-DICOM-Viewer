@@ -2,13 +2,8 @@ import { useEffect, useState } from 'react';
 import { getEnabledElementByViewportId } from '@cornerstonejs/core';
 import * as cornerstoneTools from '@cornerstonejs/tools';
 import { registerViewportControls } from '../cornerstone/activeViewportControls';
-
-/** Cornerstone3D's own cine player (also used by CineControls, for genuine multiframe DICOM
- * objects) works generically on both stack and volume viewports -- it just repeatedly calls the
- * viewport's own scroll(), the same thing dragging this bar or pressing Page Up/Down does. That
- * makes it a drop-in way to auto-advance through a regular multi-instance series too, with no
- * need to reimplement a timer loop here. */
-const AUTO_ADVANCE_FPS = 10;
+import { useViewerStore } from '../state/store';
+import { IconLink } from './icons';
 
 interface Props {
   slotId: string;
@@ -28,29 +23,57 @@ interface Props {
  * one (CineControls' own seek bar + play/pause covers genuine multiframe cine series) -- lets
  * users without precise wheel control jump to a slice directly, or step through the series
  * automatically, and gives a visual sense of where the current slice sits in the stack.
+ *
+ * Cornerstone3D's own cine player (also used by CineControls) works generically on both stack and
+ * volume viewports -- it just repeatedly calls the viewport's own scroll(), the same thing
+ * dragging this bar or pressing Page Up/Down does. That makes it a drop-in way to auto-advance
+ * through a regular multi-instance series too, with no need to reimplement a timer loop here.
+ *
+ * The link button marks this pane to play together with any other linked pane: pressing play on
+ * one of two or more linked panes starts/stops all of them at the shared fps, each still looping
+ * at its own slice count (e.g. axial's 28 vs. sagittal/coronal's 512) since each keeps its own
+ * cine player. An unlinked pane's play button only ever affects itself, as before.
  */
 export default function SliceScrubber({ slotId, viewportId, index, count, onSeek, clearsBottomLabel }: Props) {
-  const [isPlaying, setIsPlaying] = useState(false);
+  const playbackFps = useViewerStore((s) => s.playbackFps);
+  const isLinked = useViewerStore((s) => s.linkedPlaybackSlotIds[slotId] ?? false);
+  const isLinkedPlaying = useViewerStore((s) => s.isLinkedPlaybackPlaying);
+  const setLinkedPlaying = useViewerStore((s) => s.setLinkedPlaybackPlaying);
+  const setSlotLinked = useViewerStore((s) => s.setSlotPlaybackLinked);
+  const [localPlaying, setLocalPlaying] = useState(false);
+
+  // A linked pane's play state is the shared flag (so all linked panes start/stop together); an
+  // unlinked pane tracks its own, exactly as before linking existed.
+  const isPlaying = isLinked ? isLinkedPlaying : localPlaying;
 
   function togglePlay() {
+    if (isLinked) {
+      setLinkedPlaying(!isLinkedPlaying);
+    } else {
+      setLocalPlaying((playing) => !playing);
+    }
+  }
+
+  // Starts or stops *this* pane's own cine player to match isPlaying, and restarts it if the
+  // shared fps changes mid-play -- covers both standalone and linked play, since isPlaying already
+  // reflects whichever one applies to this pane.
+  useEffect(() => {
     const enabled = getEnabledElementByViewportId(viewportId);
     if (!enabled) return;
     const element = enabled.viewport.element;
+    cornerstoneTools.utilities.cine.stopClip(element);
     if (isPlaying) {
-      cornerstoneTools.utilities.cine.stopClip(element);
-    } else {
-      cornerstoneTools.utilities.cine.playClip(element, { framesPerSecond: AUTO_ADVANCE_FPS, loop: true });
+      cornerstoneTools.utilities.cine.playClip(element, { framesPerSecond: playbackFps, loop: true });
     }
-    setIsPlaying(!isPlaying);
-  }
+  }, [viewportId, isPlaying, playbackFps]);
 
   // Lets the Space-bar shortcut reach this pane's play/pause the same way it already reaches a
-  // multiframe cine pane's -- re-registers whenever isPlaying changes so it always toggles from
-  // the current state rather than a stale closure.
+  // multiframe cine pane's -- re-registers whenever the relevant state changes so it always
+  // toggles from the current state rather than a stale closure.
   useEffect(() => {
     return registerViewportControls(slotId, { toggleCine: togglePlay });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [slotId, viewportId, isPlaying]);
+  }, [slotId, viewportId, isLinked, isLinkedPlaying, localPlaying]);
 
   // Stops playback on unmount -- this component unmounts whenever its pane's series changes (the
   // parent only renders it once that series is loaded and ready) or the pane itself is torn down,
@@ -97,6 +120,15 @@ export default function SliceScrubber({ slotId, viewportId, index, count, onSeek
         onChange={handleChange}
         aria-label="Scrub through slices"
       />
+      <button
+        type="button"
+        className={`slice-link-button ${isLinked ? 'toggle-on' : ''}`}
+        onClick={() => setSlotLinked(slotId, !isLinked)}
+        aria-label={isLinked ? 'Unlink from synced playback' : 'Link for synced playback'}
+        title={isLinked ? 'Playing together with other linked panes -- click to unlink' : 'Link to play together with other linked panes'}
+      >
+        <IconLink />
+      </button>
     </div>
   );
 }

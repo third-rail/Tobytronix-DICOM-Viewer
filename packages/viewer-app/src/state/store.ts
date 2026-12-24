@@ -38,6 +38,14 @@ function persistPanelWidths(left: number, right: number) {
 
 export type ViewportKind = 'empty' | 'stack' | 'mpr-axial' | 'mpr-sagittal' | 'mpr-coronal' | 'volume3d';
 
+export const PLAYBACK_FPS_MIN = 1;
+export const PLAYBACK_FPS_MAX = 30;
+export const PLAYBACK_FPS_DEFAULT = 10;
+
+export function clampPlaybackFps(fps: number): number {
+  return Math.min(PLAYBACK_FPS_MAX, Math.max(PLAYBACK_FPS_MIN, Math.round(fps)));
+}
+
 export interface ViewportSlot {
   id: string;
   kind: ViewportKind;
@@ -89,6 +97,19 @@ interface ViewerState {
    * state for the active pane. */
   invertedSlotIds: Record<string, boolean>;
 
+  /** Frames per second for play/pause auto-advance (SliceScrubber, both the 2D stack and every
+   * MPR pane) -- a single global rate, user-adjustable via the toolbar. */
+  playbackFps: number;
+  /** Which slots are marked to play together: pressing play on any one of two or more linked,
+   * currently-loaded slots starts/stops all of them at once, each looping at its own slice count
+   * (axial's 28 vs. sagittal/coronal's 512, say) but the same shared fps. A slot not in this set
+   * plays on its own, unaffected by any other slot's play/pause -- today's behavior. */
+  linkedPlaybackSlotIds: Record<string, boolean>;
+  /** Whether the linked group (above) is currently playing -- a single shared flag, since linked
+   * slots start and stop together; a slot not in linkedPlaybackSlotIds tracks its own play state
+   * locally instead (in SliceScrubber), not here. */
+  isLinkedPlaybackPlaying: boolean;
+
   primaryTool: PrimaryToolName;
   leftPanelOpen: boolean;
   rightPanelOpen: boolean;
@@ -111,6 +132,9 @@ interface ViewerState {
   assignSeriesToAllSlots: (seriesInstanceUID: string) => void;
   setActiveSlot: (slotId: string) => void;
   setSlotInverted: (slotId: string, inverted: boolean) => void;
+  setPlaybackFps: (fps: number) => void;
+  setSlotPlaybackLinked: (slotId: string, linked: boolean) => void;
+  setLinkedPlaybackPlaying: (playing: boolean) => void;
 
   setPrimaryTool: (tool: PrimaryToolName) => void;
   toggleLeftPanel: () => void;
@@ -135,6 +159,9 @@ export const useViewerStore = create<ViewerState>((set, get) => ({
   slots: buildSlotsForLayout('2x2'),
   activeSlotId: 'slot-0',
   invertedSlotIds: {},
+  playbackFps: PLAYBACK_FPS_DEFAULT,
+  linkedPlaybackSlotIds: {},
+  isLinkedPlaybackPlaying: false,
 
   primaryTool: 'WindowLevel',
   leftPanelOpen: true,
@@ -198,6 +225,23 @@ export const useViewerStore = create<ViewerState>((set, get) => ({
   setActiveSlot: (slotId) => set({ activeSlotId: slotId }),
   setSlotInverted: (slotId, inverted) =>
     set((state) => ({ invertedSlotIds: { ...state.invertedSlotIds, [slotId]: inverted } })),
+
+  setPlaybackFps: (fps) => set({ playbackFps: clampPlaybackFps(fps) }),
+
+  setSlotPlaybackLinked: (slotId, linked) =>
+    set((state) => {
+      const linkedPlaybackSlotIds = { ...state.linkedPlaybackSlotIds, [slotId]: linked };
+      // Unlinking down to fewer than two slots leaves nothing to play "together" -- stop so a
+      // lone linked slot doesn't keep auto-advancing on its own with no way to pause it (its
+      // play button now reads its own local state, which SliceScrubber's effect will sync to).
+      const stillLinked = Object.values(linkedPlaybackSlotIds).filter(Boolean).length;
+      return {
+        linkedPlaybackSlotIds,
+        isLinkedPlaybackPlaying: stillLinked >= 2 ? state.isLinkedPlaybackPlaying : false,
+      };
+    }),
+
+  setLinkedPlaybackPlaying: (playing) => set({ isLinkedPlaybackPlaying: playing }),
 
   setPrimaryTool: (tool) => set({ primaryTool: tool }),
   toggleLeftPanel: () => set((s) => ({ leftPanelOpen: !s.leftPanelOpen })),
