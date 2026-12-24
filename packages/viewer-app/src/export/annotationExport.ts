@@ -13,6 +13,7 @@ export function exportMeasurementsJson(measurements: Measurement[]) {
       label: m.label,
       value: m.value,
       unit: m.unit,
+      ...(m.details ? { details: m.details } : {}),
       referencedSeriesInstanceUID: m.seriesInstanceUID,
       annotationUID: m.annotationUID,
     })),

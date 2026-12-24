@@ -31,10 +31,40 @@ describe('describeAnnotation', () => {
     expect(describeAnnotation(annotation)).toEqual({ label: 'Area', value: '5.00', unit: 'mm²' });
   });
 
+  it('includes mean/max/min/std dev as details alongside the area, like Cornerstone draws on the image', () => {
+    const annotation = makeAnnotation({
+      metadata: { toolName: 'RectangleROI' } as Annotation['metadata'],
+      data: {
+        cachedStats: {
+          target1: { area: 5, areaUnit: 'mm²', mean: 120.5, max: 300, min: 10, stdDev: 42.25, modalityUnit: 'HU' },
+        },
+      } as Annotation['data'],
+    });
+    expect(describeAnnotation(annotation)).toEqual({
+      label: 'Area',
+      value: '5.00',
+      unit: 'mm²',
+      details: [
+        { label: 'Mean', value: '120.50', unit: 'HU' },
+        { label: 'Max', value: '300.00', unit: 'HU' },
+        { label: 'Min', value: '10.00', unit: 'HU' },
+        { label: 'Std Dev', value: '42.25', unit: 'HU' },
+      ],
+    });
+  });
+
+  it('reports the computed angle in degrees from cachedStats', () => {
+    const annotation = makeAnnotation({
+      metadata: { toolName: 'Angle' } as Annotation['metadata'],
+      data: { cachedStats: { target1: { angle: 47.3 } } } as Annotation['data'],
+    });
+    expect(describeAnnotation(annotation)).toEqual({ label: 'Angle', value: '47.3', unit: 'deg' });
+  });
+
   it('reports free-text notes for arrow annotations', () => {
     const annotation = makeAnnotation({
       metadata: { toolName: 'ArrowAnnotate' } as Annotation['metadata'],
-      data: { text: 'Suspicious nodule' } as Annotation['data'],
+      data: { label: 'Suspicious nodule' } as Annotation['data'],
     });
     expect(describeAnnotation(annotation)).toEqual({ label: 'Note', value: 'Suspicious nodule', unit: '' });
   });

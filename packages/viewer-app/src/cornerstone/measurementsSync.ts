@@ -2,7 +2,7 @@ import { eventTarget } from '@cornerstonejs/core';
 import * as cornerstoneTools from '@cornerstonejs/tools';
 import type { Annotation } from '@cornerstonejs/tools/types';
 import { useViewerStore } from '../state/store';
-import type { Measurement } from '../types/dicom';
+import type { Measurement, MeasurementDetail } from '../types/dicom';
 
 let listening = false;
 
@@ -17,7 +17,17 @@ const MEASUREMENT_TOOL_NAMES = new Set([
   'ArrowAnnotate',
 ]);
 
-export function describeAnnotation(annotation: Annotation): { label: string; value: string; unit: string } {
+// Rectangle/EllipticalROI cachedStats carry these in addition to area -- Cornerstone draws all of
+// them on the image next to the shape, so the panel/exports should show the same numbers instead
+// of only the area line.
+const ROI_DETAIL_STATS: { key: string; label: string; unitKey: string; defaultUnit: string }[] = [
+  { key: 'mean', label: 'Mean', unitKey: 'modalityUnit', defaultUnit: '' },
+  { key: 'max', label: 'Max', unitKey: 'modalityUnit', defaultUnit: '' },
+  { key: 'min', label: 'Min', unitKey: 'modalityUnit', defaultUnit: '' },
+  { key: 'stdDev', label: 'Std Dev', unitKey: 'modalityUnit', defaultUnit: '' },
+];
+
+export function describeAnnotation(annotation: Annotation): { label: string; value: string; unit: string; details?: MeasurementDetail[] } {
   const toolName = annotation.metadata?.toolName ?? 'Annotation';
   const statsByTarget = annotation.data?.cachedStats as Record<string, Record<string, unknown>> | undefined;
   const firstStats = statsByTarget ? Object.values(statsByTarget)[0] : undefined;
@@ -27,13 +37,27 @@ export function describeAnnotation(annotation: Annotation): { label: string; val
       return { label: 'Length', value: firstStats.length.toFixed(2), unit: String(firstStats.unit ?? 'mm') };
     }
     if (typeof firstStats.area === 'number') {
-      return { label: 'Area', value: firstStats.area.toFixed(2), unit: String(firstStats.areaUnit ?? 'mm²') };
+      const details = ROI_DETAIL_STATS.map(({ key, label, unitKey, defaultUnit }) => {
+        const value = firstStats[key];
+        if (typeof value !== 'number') return null;
+        return { label, value: value.toFixed(2), unit: String(firstStats[unitKey] ?? defaultUnit) };
+      }).filter((d): d is MeasurementDetail => d !== null);
+      return {
+        label: 'Area',
+        value: firstStats.area.toFixed(2),
+        unit: String(firstStats.areaUnit ?? 'mm²'),
+        ...(details.length > 0 ? { details } : {}),
+      };
+    }
+    if (typeof firstStats.angle === 'number' && !Number.isNaN(firstStats.angle)) {
+      return { label: 'Angle', value: firstStats.angle.toFixed(1), unit: 'deg' };
     }
   }
 
+  // ArrowAnnotateTool stores the typed text under data.label, not data.text.
   const data = annotation.data as Record<string, unknown> | undefined;
-  if (typeof data?.text === 'string') {
-    return { label: 'Note', value: data.text, unit: '' };
+  if (typeof data?.label === 'string' && data.label.length > 0) {
+    return { label: 'Note', value: data.label, unit: '' };
   }
   if (toolName === 'Angle' || toolName === 'CobbAngle') {
     return { label: 'Angle', value: '—', unit: 'deg' };
@@ -45,7 +69,7 @@ export function describeAnnotation(annotation: Annotation): { label: string; val
 export function toMeasurement(annotation: Annotation): Measurement | null {
   if (!annotation.annotationUID) return null;
   if (!MEASUREMENT_TOOL_NAMES.has(annotation.metadata?.toolName ?? '')) return null;
-  const { label, value, unit } = describeAnnotation(annotation);
+  const { label, value, unit, details } = describeAnnotation(annotation);
   return {
     annotationUID: annotation.annotationUID,
     toolName: annotation.metadata?.toolName ?? 'Annotation',
@@ -53,6 +77,7 @@ export function toMeasurement(annotation: Annotation): Measurement | null {
     label,
     value,
     unit,
+    ...(details ? { details } : {}),
   };
 }
 
