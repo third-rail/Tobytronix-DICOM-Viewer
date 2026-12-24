@@ -11,6 +11,8 @@ import { VOLUME3D_TOOL_GROUP_ID } from '../cornerstone/toolGroups';
 import { getOrCreateBoneLabelmapForVolume, boneLabelmapVolumeIdForVolume, BONE_SEGMENT_INDEX } from '../cornerstone/boneThreshold';
 import { showLabelmapAsSurface, removeSegmentationFromViewport, segmentationIdForVolume, setSegmentColor } from '../cornerstone/segmentation';
 import { buildSlabPlanes, effectiveSlabThicknessMm, type SlabPlanePair } from '../cornerstone/volumeSlabSync';
+import { getOrbitAxes, orbitCamera } from '../cornerstone/volumeRotation';
+import { registerViewportControls } from '../cornerstone/activeViewportControls';
 import { useViewerStore, findSeries } from '../state/store';
 import type { ViewportKind } from '../state/store';
 import { IconResetView } from './icons';
@@ -57,6 +59,22 @@ const SLAB_SYNC_PLANES = [
 ] as const satisfies readonly { id: ViewportKind; label: string }[];
 type SlabSyncPlane = (typeof SLAB_SYNC_PLANES)[number]['id'];
 const DEFAULT_SLAB_SYNC_PLANE: SlabSyncPlane = 'mpr-axial';
+
+// Rotating the model automatically ("movie" playback). The two single-axis modes rotate around
+// exactly the axes a manual drag would (see volumeRotation.ts), so switching between automatic
+// and manual rotation never looks like a jump cut. Tumble combines both axes with independently
+// drifting weights so the model keeps turning through new directions rather than repeating a
+// fixed loop -- Toby's "spin around globally" option, versus a fixed single axis.
+const MOVIE_AXES = [
+  { id: 'turntable', label: 'Turntable' },
+  { id: 'tilt', label: 'Tilt' },
+  { id: 'tumble', label: 'Tumble' },
+] as const;
+type MovieAxis = (typeof MOVIE_AXES)[number]['id'];
+const DEFAULT_MOVIE_AXIS: MovieAxis = 'turntable';
+const DEFAULT_MOVIE_SPEED = 20; // degrees per second
+const MIN_MOVIE_SPEED = 5;
+const MAX_MOVIE_SPEED = 90;
 
 interface Props {
   slotId: string;
@@ -166,7 +184,21 @@ export default function Viewport3D({ slotId, seriesInstanceUID, active, onActiva
   // The clipping-plane pair currently applied, so the next tick (or the effect's cleanup) can
   // remove exactly these before adding/leaving the viewport unclipped.
   const slabPlanesRef = useRef<ReturnType<typeof vtkPlane.newInstance>[]>([]);
+  const [movieOn, setMovieOn] = useState(false);
+  const [movieOpen, setMovieOpen] = useState(false);
+  const [movieAxis, setMovieAxis] = useState<MovieAxis>(DEFAULT_MOVIE_AXIS);
+  const [movieSpeed, setMovieSpeed] = useState(DEFAULT_MOVIE_SPEED);
+  // Read inside the rAF loop below instead of in its dependency array, so dragging the speed
+  // slider or switching axis mid-spin doesn't tear down and restart the animation loop.
+  const movieAxisRef = useRef(movieAxis);
+  const movieSpeedRef = useRef(movieSpeed);
+  movieAxisRef.current = movieAxis;
+  movieSpeedRef.current = movieSpeed;
   const isCT = found?.series.modality === 'CT';
+
+  function toggleMovie() {
+    setMovieOn((v) => !v);
+  }
 
   function handleResetView(event: React.MouseEvent) {
     event.stopPropagation();
@@ -182,6 +214,10 @@ export default function Viewport3D({ slotId, seriesInstanceUID, active, onActiva
     setLightingOpen(false);
     setSlabSyncOn(false);
     setSlabSyncPlane(DEFAULT_SLAB_SYNC_PLANE);
+    setMovieOn(false);
+    setMovieOpen(false);
+    setMovieAxis(DEFAULT_MOVIE_AXIS);
+    setMovieSpeed(DEFAULT_MOVIE_SPEED);
     if (viewport) renderingEngine.renderViewport(viewportId);
   }
 
@@ -248,6 +284,71 @@ export default function Viewport3D({ slotId, seriesInstanceUID, active, onActiva
     applyVolumeShading(viewport, { ambient, diffuse, specular });
     renderingEngine.renderViewport(viewportId);
   }, [preset, ambient, diffuse, specular, status, viewportId]);
+
+  // Drives the automatic rotation ("movie") loop. Deliberately depends only on movieOn/status/
+  // viewportId -- movieAxisRef/movieSpeedRef let the loop pick up a changed axis or speed on its
+  // very next frame without tearing down and restarting requestAnimationFrame.
+  useEffect(() => {
+    if (!movieOn || status !== 'ready') return;
+    const renderingEngine = getOrCreateRenderingEngine();
+    let frameId: number;
+    let lastTimeMs: number | null = null;
+    let elapsedSeconds = 0;
+
+    function tick(nowMs: number) {
+      const viewport = renderingEngine.getViewport(viewportId) as Types.IVolumeViewport | undefined;
+      if (viewport && lastTimeMs !== null) {
+        const dtSeconds = Math.min((nowMs - lastTimeMs) / 1000, 0.1);
+        elapsedSeconds += dtSeconds;
+        const camera = viewport.getCamera();
+        const center = (camera.focalPoint ?? [0, 0, 0]) as [number, number, number];
+        const axes = getOrbitAxes(camera);
+        const speedRad = (movieSpeedRef.current * Math.PI) / 180;
+        const step = speedRad * dtSeconds;
+
+        if (movieAxisRef.current === 'turntable') {
+          orbitCamera(viewport, center, axes.up, step);
+        } else if (movieAxisRef.current === 'tilt') {
+          orbitCamera(viewport, center, axes.right, step);
+        } else {
+          // Tumble: spin around both axes at once, each scaled by a slowly, independently
+          // drifting weight -- the orientation keeps wandering instead of settling into a single
+          // repeating loop, which is what "spin around globally" asks for.
+          const upWeight = Math.cos(elapsedSeconds * 0.5);
+          const rightWeight = Math.sin(elapsedSeconds * 0.33);
+          orbitCamera(viewport, center, axes.up, step * upWeight);
+          orbitCamera(viewport, center, axes.right, step * rightWeight);
+        }
+        renderingEngine.renderViewport(viewportId);
+      }
+      lastTimeMs = nowMs;
+      frameId = requestAnimationFrame(tick);
+    }
+
+    frameId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frameId);
+  }, [movieOn, status, viewportId]);
+
+  // Pressing Space while this pane is active toggles the movie, the same shortcut that plays/
+  // pauses the 2D stack and MPR panes' own auto-advance.
+  useEffect(() => {
+    if (status !== 'ready') return;
+    return registerViewportControls(slotId, { toggleCine: toggleMovie });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [slotId, status, movieOn]);
+
+  // A manual drag competes with the automatic spin (both move the same camera each frame), so
+  // starting one pauses the other -- the same rule SliceScrubber applies when a user grabs its bar
+  // mid-playback.
+  useEffect(() => {
+    const element = elementRef.current;
+    if (!element || !movieOn) return;
+    function pauseMovie() {
+      setMovieOn(false);
+    }
+    element.addEventListener('mousedown', pauseMovie);
+    return () => element.removeEventListener('mousedown', pauseMovie);
+  }, [movieOn]);
 
   useEffect(() => {
     const toolGroup = cornerstoneTools.ToolGroupManager.getToolGroup(VOLUME3D_TOOL_GROUP_ID);
@@ -401,7 +502,7 @@ export default function Viewport3D({ slotId, seriesInstanceUID, active, onActiva
         </div>
         <div className="overlay-corner top-right">
           <div>3D VOLUME</div>
-          <button type="button" className="viewport-reset-button" onClick={handleResetView} aria-label="Reset view">
+          <button type="button" className="viewport-reset-button" onClick={handleResetView} aria-label="Reset view" title="Reset view">
             <IconResetView />
           </button>
         </div>
@@ -467,9 +568,22 @@ export default function Viewport3D({ slotId, seriesInstanceUID, active, onActiva
         <button
           type="button"
           className={lightingOpen ? 'toggle-on' : ''}
-          onClick={() => setLightingOpen((v) => !v)}
+          onClick={() => {
+            setMovieOpen(false);
+            setLightingOpen((v) => !v);
+          }}
         >
           Lighting
+        </button>
+        <button
+          type="button"
+          className={movieOn || movieOpen ? 'toggle-on' : ''}
+          onClick={() => {
+            setLightingOpen(false);
+            setMovieOpen((v) => !v);
+          }}
+        >
+          Movie
         </button>
         {isCT && (
           <select
@@ -522,6 +636,44 @@ export default function Viewport3D({ slotId, seriesInstanceUID, active, onActiva
               value={specular}
               onChange={(e) => setSpecular(Number(e.target.value))}
               aria-label="Specular highlight"
+            />
+          </label>
+        </div>
+      )}
+      {movieOpen && (
+        <div className="viewport-3d-movie" onClick={(e) => e.stopPropagation()}>
+          <div className="viewport-3d-movie-row">
+            <button
+              type="button"
+              className="slice-play-button"
+              onClick={toggleMovie}
+              aria-label={movieOn ? 'Pause rotation' : 'Play rotation'}
+            >
+              {movieOn ? '⏸' : '▶'}
+            </button>
+            <select
+              value={movieAxis}
+              onChange={(e) => setMovieAxis(e.target.value as MovieAxis)}
+              aria-label="Rotation axis"
+              title="Turntable and Tilt spin around one fixed axis; Tumble spins freely in all directions"
+            >
+              {MOVIE_AXES.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <label>
+            <span>Speed</span>
+            <input
+              type="range"
+              min={MIN_MOVIE_SPEED}
+              max={MAX_MOVIE_SPEED}
+              step={5}
+              value={movieSpeed}
+              onChange={(e) => setMovieSpeed(Number(e.target.value))}
+              aria-label="Rotation speed"
             />
           </label>
         </div>
