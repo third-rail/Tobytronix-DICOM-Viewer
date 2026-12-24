@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { useViewerStore } from '../state/store';
+import { useViewerStore, findSeries } from '../state/store';
 import type { LayoutPreset, ViewportKind } from '../state/store';
 import { ANNOTATION_TOOL_NAMES, setPrimaryTool, STACK_TOOL_GROUP_ID, MPR_TOOL_GROUP_ID } from '../cornerstone/toolGroups';
 import type { PrimaryToolName } from '../cornerstone/toolGroups';
@@ -7,7 +7,7 @@ import { openAndLoad } from '../loaders/openAndIngest';
 import { confirmAndCloseStudies } from '../loaders/closeStudies';
 import { exportActiveViewportAsPdf } from '../export/pdfReport';
 import { exportMeasurementsJson } from '../export/annotationExport';
-import { applyWindowPreset, WINDOW_PRESETS } from '../cornerstone/windowPresets';
+import { applyWindowPreset, windowPresetsForModality } from '../cornerstone/windowPresets';
 import { toggleInvertForSlot } from '../cornerstone/invert';
 import {
   IconAngle,
@@ -106,8 +106,13 @@ export default function Toolbar() {
   // Window/level presets and invert both apply to any plain VOI-windowed view (2D stack or an
   // MPR pane) -- the 3D volume-render viewport uses a different rendering model (its own preset
   // picker in Viewport3D), and an empty slot has no image to window.
-  const activeSlotKind = slots.find((s) => s.id === activeSlotId)?.kind;
+  const activeSlot = slots.find((s) => s.id === activeSlotId);
+  const activeSlotKind = activeSlot?.kind;
   const canApplyVoiControls = !!activeSlotKind && VOI_CAPABLE_KINDS.includes(activeSlotKind);
+  const activeModality = activeSlot?.seriesInstanceUID
+    ? findSeries(studies, activeSlot.seriesInstanceUID)?.series.modality
+    : undefined;
+  const windowPresets = windowPresetsForModality(activeModality);
   const invertedSlotIds = useViewerStore((s) => s.invertedSlotIds);
   const isActiveInverted = !!activeSlotId && (invertedSlotIds[activeSlotId] ?? false);
 
@@ -154,7 +159,7 @@ export default function Toolbar() {
             disabled={!canApplyVoiControls}
             title={canApplyVoiControls ? 'Apply a window/level preset' : 'Select a 2D or MPR pane to enable presets'}
             onChange={(e) => {
-              const preset = WINDOW_PRESETS.find((p) => p.id === e.target.value);
+              const preset = windowPresets.find((p) => p.id === e.target.value);
               if (preset && activeSlotId) applyWindowPreset(activeSlotId, preset);
               e.target.value = '';
             }}
@@ -162,7 +167,7 @@ export default function Toolbar() {
             <option value="" disabled>
               Presets…
             </option>
-            {WINDOW_PRESETS.map((p) => (
+            {windowPresets.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.label}
               </option>
