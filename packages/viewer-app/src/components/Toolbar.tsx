@@ -203,9 +203,8 @@ export default function Toolbar() {
               label={TOOL_LABELS[tool]}
               active={primaryTool === tool}
               disabled={disabled}
-              title={disabled ? 'Needs the MPR + 3D layout' : undefined}
+              title={disabled ? 'Needs the MPR + 3D layout' : TOOL_TOOLTIPS[tool]}
               onClick={() => handleToolSelect(tool)}
-              title={TOOL_TOOLTIPS[tool]}
             />
           );
         })}
