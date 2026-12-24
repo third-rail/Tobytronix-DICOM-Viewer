@@ -169,3 +169,12 @@ export function IconResetView() {
     </svg>
   );
 }
+
+export function IconInvert() {
+  return (
+    <svg {...base}>
+      <circle cx="12" cy="12" r="9" />
+      <circle cx="12" cy="12" r="3.5" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
