@@ -26,14 +26,17 @@ function getReferenceLineColorForViewport(viewportId: string): string {
   return (slot && REFERENCE_LINE_COLOR_BY_KIND[slot.kind]) || DEFAULT_REFERENCE_LINE_COLOR;
 }
 
-/** Tools a user can pick from the toolbar and bind to the left mouse button. */
+/** Tools a user can pick from the toolbar and bind to the left mouse button. RectangleROI is
+    deliberately left out -- it did the same area/mean/max/min/std-dev measurement as
+    EllipticalROI on a different shape, so it's no longer offered, but it's still registered
+    below (as Enabled, not pickable) so any rectangle measurement from before this change keeps
+    rendering and exporting correctly. */
 export const ANNOTATION_TOOL_NAMES = [
   'WindowLevel',
   'Pan',
   'Zoom',
   'Length',
   'Angle',
-  'RectangleROI',
   'EllipticalROI',
   'ArrowAnnotate',
   'Crosshairs',
@@ -51,7 +54,7 @@ export function createStackToolGroup() {
   registerBaseTools(toolGroup);
   addToolOnce(toolGroup, 'Length');
   addToolOnce(toolGroup, 'Angle');
-  addToolOnce(toolGroup, 'RectangleROI');
+  addLegacyRectangleRoiOnce(toolGroup);
   addToolOnce(toolGroup, 'EllipticalROI');
   addToolOnce(toolGroup, 'ArrowAnnotate');
   applyDefaultBindings(toolGroup);
@@ -64,11 +67,23 @@ export function createMprToolGroup() {
   registerBaseTools(toolGroup);
   addToolOnce(toolGroup, 'Length');
   addToolOnce(toolGroup, 'Angle');
-  addToolOnce(toolGroup, 'RectangleROI');
+  addLegacyRectangleRoiOnce(toolGroup);
   addToolOnce(toolGroup, 'EllipticalROI');
   addToolOnce(toolGroup, 'Crosshairs', { getReferenceLineColor: getReferenceLineColorForViewport });
   applyDefaultBindings(toolGroup);
   return toolGroup;
+}
+
+/** RectangleROI is no longer offered on the toolbar (see ANNOTATION_TOOL_NAMES), but it still has
+    to be registered and rendered: a measurement drawn with it before this change -- in this
+    session or restored from an earlier export -- has its toolName baked in, and Cornerstone3D
+    only renders a tool's annotations while it's at least Enabled (Active/Passive/Enabled;
+    Disabled or never-set tools render nothing, per AnnotationRenderingEngine). Enabled (not
+    Active/Passive) is deliberate: it renders without ever taking a mouse binding, so it can't be
+    picked or drawn with again by accident. */
+function addLegacyRectangleRoiOnce(toolGroup: ReturnType<typeof getOrCreateToolGroup>) {
+  addToolOnce(toolGroup, 'RectangleROI');
+  toolGroup.setToolEnabled('RectangleROI');
 }
 
 /** Tool group for the 3D volume-render viewport: orbit camera + zoom + volume clipping (the slicer). */

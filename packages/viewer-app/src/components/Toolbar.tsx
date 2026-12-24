@@ -24,7 +24,6 @@ import {
   IconPan,
   IconPanelLeft,
   IconPanelRight,
-  IconRectangleRoi,
   IconWindowLevel,
   IconZoom,
 } from './icons';
@@ -38,7 +37,6 @@ const TOOL_LABELS: Record<PrimaryToolName, string> = {
   Zoom: 'Zoom',
   Length: 'Length',
   Angle: 'Angle',
-  RectangleROI: 'Rectangle',
   EllipticalROI: 'Ellipse',
   ArrowAnnotate: 'Arrow',
   Crosshairs: 'Crosshairs',
@@ -53,7 +51,6 @@ const TOOL_TOOLTIPS: Record<PrimaryToolName, string> = {
   Crosshairs: 'Crosshairs: click an MPR pane to jump the other two planes to that point (MPR panes only)',
   Length: 'Length: click-drag between two points to measure distance',
   Angle: 'Angle: click-drag the first line, then click to place the second line\u2019s endpoint',
-  RectangleROI: 'Rectangle: click-drag a box to measure area, mean, max, min and std dev inside it',
   EllipticalROI: 'Ellipse: click-drag an oval to measure area, mean, max, min and std dev inside it',
   ArrowAnnotate: 'Arrow: click-drag to draw an arrow, then type a label for it',
 };
@@ -61,8 +58,9 @@ const TOOL_TOOLTIPS: Record<PrimaryToolName, string> = {
 /** Tools that change how the image looks or is navigated, not tools that record a finding. */
 const VIEWING_TOOLS: PrimaryToolName[] = ['WindowLevel', 'Pan', 'Zoom', 'Crosshairs'];
 
-/** Tools that record a measurement or annotation, shown in the Measurements panel and exports. */
-const MEASUREMENT_TOOLS: PrimaryToolName[] = ['Length', 'Angle', 'RectangleROI', 'EllipticalROI', 'ArrowAnnotate'];
+/** Tools that record a measurement or annotation, shown in the Measurements panel and exports.
+    RectangleROI is deliberately left off -- see the comment on ANNOTATION_TOOL_NAMES. */
+const MEASUREMENT_TOOLS: PrimaryToolName[] = ['Length', 'Angle', 'EllipticalROI', 'ArrowAnnotate'];
 
 const TOOL_ICONS: Record<PrimaryToolName, () => ReactNode> = {
   WindowLevel: IconWindowLevel,
@@ -70,7 +68,6 @@ const TOOL_ICONS: Record<PrimaryToolName, () => ReactNode> = {
   Zoom: IconZoom,
   Length: IconLength,
   Angle: IconAngle,
-  RectangleROI: IconRectangleRoi,
   EllipticalROI: IconEllipseRoi,
   ArrowAnnotate: IconArrow,
   Crosshairs: IconCrosshairs,
