@@ -26,6 +26,11 @@ export default function RightPanel() {
               <span>
                 {m.label}: {m.value} {m.unit}
               </span>
+              {m.details?.map((d) => (
+                <span key={d.label} className="measurement-detail">
+                  {d.label}: {d.value} {d.unit}
+                </span>
+              ))}
             </div>
             <button type="button" onClick={() => removeMeasurement(m.annotationUID)} aria-label="Remove">
               ×

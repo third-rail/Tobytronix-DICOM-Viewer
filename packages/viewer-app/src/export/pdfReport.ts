@@ -55,6 +55,10 @@ export function exportActiveViewportAsPdf(activeSlotId: string, measurements: Me
     for (const m of seriesMeasurements) {
       doc.text(`${m.toolName} — ${m.label}: ${m.value} ${m.unit}`, 48, y);
       y += 14;
+      for (const d of m.details ?? []) {
+        doc.text(`    ${d.label}: ${d.value} ${d.unit}`, 48, y);
+        y += 14;
+      }
     }
   }
 

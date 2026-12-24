@@ -619,6 +619,11 @@ body.resizing-panel {
   gap: 2px;
 }
 
+.measurement-detail {
+  color: var(--text-dim);
+  font-size: 10px;
+}
+
 /* ---------- Viewport grid ---------- */
 
 .viewport-grid {
