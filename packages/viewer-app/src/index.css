@@ -622,8 +622,12 @@ body.resizing-panel {
 
 .overlay-corner {
   position: absolute;
-  padding: 6px;
+  padding: 4px 6px;
   line-height: 1.4;
+  /* A flat shadow alone disappears over bright MRI signal (fat, CSF, bone-window highlights);
+     a low-opacity chip behind the text keeps it legible against any pixel value underneath. */
+  background: rgba(0, 0, 0, 0.45);
+  border-radius: 4px;
 }
 
 .top-left {
@@ -717,6 +721,57 @@ body.resizing-panel {
 
 .cine-controls input {
   width: 48px;
+}
+
+.viewport-reset-button {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 4px 0 0 auto;
+  padding: 2px;
+  background: transparent;
+  border: none;
+  border-radius: 3px;
+  color: inherit;
+  cursor: pointer;
+}
+
+.viewport-reset-button:hover {
+  background: rgba(255, 255, 255, 0.15);
+}
+
+.orientation-label {
+  position: absolute;
+  color: #d8e6ff;
+  text-shadow: 0 1px 2px black;
+  font-size: 12px;
+  font-weight: 600;
+  pointer-events: none;
+}
+
+.orientation-top {
+  top: 4px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.orientation-bottom {
+  bottom: 4px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.orientation-left {
+  left: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.orientation-right {
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
 }
 
 .viewport-3d-controls {

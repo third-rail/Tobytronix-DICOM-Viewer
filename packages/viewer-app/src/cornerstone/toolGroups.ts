@@ -1,4 +1,6 @@
 import * as cornerstoneTools from '@cornerstonejs/tools';
+import { useViewerStore } from '../state/store';
+import type { ViewportKind } from '../state/store';
 
 const { ToolGroupManager, Enums: csToolsEnums } = cornerstoneTools;
 const { MouseBindings } = csToolsEnums;
@@ -6,6 +8,23 @@ const { MouseBindings } = csToolsEnums;
 export const STACK_TOOL_GROUP_ID = 'stackToolGroup';
 export const MPR_TOOL_GROUP_ID = 'mprToolGroup';
 export const VOLUME3D_TOOL_GROUP_ID = 'volume3dToolGroup';
+
+// Standard radiology convention: axial/sagittal/coronal reference lines in red/green/blue so a
+// reader can tell at a glance which crosshair line on an MPR pane belongs to which other plane,
+// instead of every line being the same color.
+const REFERENCE_LINE_COLOR_BY_KIND: Partial<Record<ViewportKind, string>> = {
+  'mpr-axial': 'rgb(255, 92, 92)',
+  'mpr-sagittal': 'rgb(100, 220, 100)',
+  'mpr-coronal': 'rgb(92, 150, 255)',
+};
+const DEFAULT_REFERENCE_LINE_COLOR = 'rgb(0, 214, 143)';
+
+/** viewportId is always `viewport-${slotId}` (see Viewport2D/ViewportMPR) -- look the slot back up to find its MPR kind. */
+function getReferenceLineColorForViewport(viewportId: string): string {
+  const slotId = viewportId.replace(/^viewport-/, '');
+  const slot = useViewerStore.getState().slots.find((s) => s.id === slotId);
+  return (slot && REFERENCE_LINE_COLOR_BY_KIND[slot.kind]) || DEFAULT_REFERENCE_LINE_COLOR;
+}
 
 /** Tools a user can pick from the toolbar and bind to the left mouse button. */
 export const ANNOTATION_TOOL_NAMES = [
@@ -47,7 +66,7 @@ export function createMprToolGroup() {
   addToolOnce(toolGroup, 'Angle');
   addToolOnce(toolGroup, 'RectangleROI');
   addToolOnce(toolGroup, 'EllipticalROI');
-  addToolOnce(toolGroup, 'Crosshairs', { getReferenceLineColor: () => 'rgb(0, 214, 143)' });
+  addToolOnce(toolGroup, 'Crosshairs', { getReferenceLineColor: getReferenceLineColorForViewport });
   applyDefaultBindings(toolGroup);
   return toolGroup;
 }
