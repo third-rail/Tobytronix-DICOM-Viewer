@@ -165,7 +165,17 @@ export function IconPanelRight() {
 export function IconResetView() {
   return (
     <svg {...base}>
-      <path d="M3 9V3h6M21 15v6h-6M3 3l7 7M21 21l-7-7" />
+      <path d="M21 12a9 9 0 1 1-3-6.7" />
+      <path d="M21 3v6h-6" />
+    </svg>
+  );
+}
+
+export function IconLink() {
+  return (
+    <svg {...base}>
+      <path d="M10 14a4 4 0 0 0 5.66 0l2.83-2.83a4 4 0 0 0-5.66-5.66l-1 1" />
+      <path d="M14 10a4 4 0 0 0-5.66 0l-2.83 2.83a4 4 0 0 0 5.66 5.66l1-1" />
     </svg>
   );
 }

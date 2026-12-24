@@ -2,13 +2,19 @@ import { useEffect, useRef, useState } from 'react';
 import { Enums, setVolumesForViewports, type Types } from '@cornerstonejs/core';
 import * as cornerstoneTools from '@cornerstonejs/tools';
 import type { VolumeCroppingTool } from '@cornerstonejs/tools';
+import vtkPlane from '@kitware/vtk.js/Common/DataModel/Plane.js';
+import type { vtkAbstractMapper } from '@kitware/vtk.js/Rendering/Core/AbstractMapper';
 import { ensureCornerstoneInitialized } from '../cornerstone/init';
 import { getOrCreateRenderingEngine } from '../cornerstone/renderingEngine';
 import { getOrCreateVolumeForSeries, volumeIdForSeries } from '../cornerstone/volumes';
 import { VOLUME3D_TOOL_GROUP_ID } from '../cornerstone/toolGroups';
 import { getOrCreateBoneLabelmapForVolume, boneLabelmapVolumeIdForVolume, BONE_SEGMENT_INDEX } from '../cornerstone/boneThreshold';
 import { showLabelmapAsSurface, removeSegmentationFromViewport, segmentationIdForVolume, setSegmentColor } from '../cornerstone/segmentation';
+import { buildSlabPlanes, effectiveSlabThicknessMm, type SlabPlanePair } from '../cornerstone/volumeSlabSync';
+import { getOrbitAxes, orbitCamera } from '../cornerstone/volumeRotation';
+import { registerViewportControls } from '../cornerstone/activeViewportControls';
 import { useViewerStore, findSeries } from '../state/store';
+import type { ViewportKind } from '../state/store';
 import { IconResetView } from './icons';
 
 // Ivory, matching the shaded-surface look the rendering plan is working toward -- CT bone is the
@@ -43,6 +49,33 @@ const DEFAULT_DIFFUSE = 0.9;
 const DEFAULT_SPECULAR = 0.3;
 const DEFAULT_RENDER_MODE: RenderMode = 'volume';
 
+// Which MPR pane's slice position, tilt and Crosshairs slab thickness the 3D pane's clip follows
+// when "Slab Match" is on -- one of the three reformatted planes in the mpr3d layout (see
+// state/store.ts's buildSlotsForLayout), never this 3D pane itself.
+const SLAB_SYNC_PLANES = [
+  { id: 'mpr-axial', label: 'Axial' },
+  { id: 'mpr-sagittal', label: 'Sagittal' },
+  { id: 'mpr-coronal', label: 'Coronal' },
+] as const satisfies readonly { id: ViewportKind; label: string }[];
+type SlabSyncPlane = (typeof SLAB_SYNC_PLANES)[number]['id'];
+const DEFAULT_SLAB_SYNC_PLANE: SlabSyncPlane = 'mpr-axial';
+
+// Rotating the model automatically ("movie" playback). The two single-axis modes rotate around
+// exactly the axes a manual drag would (see volumeRotation.ts), so switching between automatic
+// and manual rotation never looks like a jump cut. Tumble combines both axes with independently
+// drifting weights so the model keeps turning through new directions rather than repeating a
+// fixed loop -- Toby's "spin around globally" option, versus a fixed single axis.
+const MOVIE_AXES = [
+  { id: 'turntable', label: 'Turntable' },
+  { id: 'tilt', label: 'Tilt' },
+  { id: 'tumble', label: 'Tumble' },
+] as const;
+type MovieAxis = (typeof MOVIE_AXES)[number]['id'];
+const DEFAULT_MOVIE_AXIS: MovieAxis = 'turntable';
+const DEFAULT_MOVIE_SPEED = 20; // degrees per second
+const MIN_MOVIE_SPEED = 5;
+const MAX_MOVIE_SPEED = 90;
+
 interface Props {
   slotId: string;
   seriesInstanceUID: string;
@@ -73,6 +106,55 @@ function setVolumeActorVisible(viewport: Types.IVolumeViewport, visible: boolean
   actor?.setVisibility(visible);
 }
 
+/** Every actor currently in the viewport whose mapper supports vtk.js clipping planes -- the
+ * volume render and/or the bone surface mesh, whichever the current render mode has visible --
+ * found fresh each call rather than cached, so a render-mode switch that adds or removes an actor
+ * (see the renderMode effect below) is picked up on the very next slab-sync tick with no extra
+ * wiring. */
+function getClippableMappers(viewport: Types.IVolumeViewport): vtkAbstractMapper[] {
+  const mappers: vtkAbstractMapper[] = [];
+  for (const { actor } of viewport.getActors()) {
+    const getMapper = (actor as { getMapper?: () => vtkAbstractMapper }).getMapper;
+    const mapper = getMapper?.call(actor);
+    if (mapper && typeof mapper.addClippingPlane === 'function') {
+      mappers.push(mapper);
+    }
+  }
+  return mappers;
+}
+
+/** Replaces whichever slab clipping planes a previous call applied (if any) with a fresh pair
+ * built from `pair`, across every clippable actor currently in the viewport. Recreates rather
+ * than mutates the plane instances in place, matching how Cornerstone3D's own VolumeCroppingTool
+ * keeps its own box-crop planes in sync as they move. Returns the new planes, to pass back in as
+ * `previous` next time. */
+function applySlabClippingPlanes(
+  viewport: Types.IVolumeViewport,
+  pair: SlabPlanePair,
+  previous: ReturnType<typeof vtkPlane.newInstance>[],
+): ReturnType<typeof vtkPlane.newInstance>[] {
+  const mappers = getClippableMappers(viewport);
+  for (const plane of previous) {
+    for (const mapper of mappers) mapper.removeClippingPlane(plane);
+  }
+  const planes = [vtkPlane.newInstance(pair.near), vtkPlane.newInstance(pair.far)];
+  for (const mapper of mappers) {
+    for (const plane of planes) mapper.addClippingPlane(plane);
+  }
+  return planes;
+}
+
+/** Undoes applySlabClippingPlanes -- removes `planes` from every clippable actor currently in the
+ * viewport, so turning "Slab Match" off (or switching away from this series/unmounting) restores
+ * the full, unclipped render. */
+function clearSlabClippingPlanes(viewport: Types.IVolumeViewport, planes: ReturnType<typeof vtkPlane.newInstance>[]) {
+  if (!planes.length) return;
+  const mappers = getClippableMappers(viewport);
+  for (const plane of planes) {
+    for (const mapper of mappers) mapper.removeClippingPlane(plane);
+  }
+}
+
 export default function Viewport3D({ slotId, seriesInstanceUID, active, onActivate }: Props) {
   const elementRef = useRef<HTMLDivElement>(null);
   const viewportId = `viewport-${slotId}`;
@@ -92,7 +174,31 @@ export default function Viewport3D({ slotId, seriesInstanceUID, active, onActiva
   const [boneSurfaceStatus, setBoneSurfaceStatus] = useState<'idle' | 'building' | 'ready' | 'error'>(
     'idle',
   );
+  // Off by default -- most sessions want the full model, and this clips it to a slab of whichever
+  // MPR pane is chosen below. See the slab-sync effect for how the clip itself is kept live.
+  const [slabSyncOn, setSlabSyncOn] = useState(false);
+  const [slabSyncPlane, setSlabSyncPlane] = useState<SlabSyncPlane>(DEFAULT_SLAB_SYNC_PLANE);
+  // The thickness actually being clipped to, in mm, for the readout next to the plane picker --
+  // null while sync is on but the chosen plane's pane isn't present (e.g. a non-mpr3d layout).
+  const [slabThicknessMm, setSlabThicknessMm] = useState<number | null>(null);
+  // The clipping-plane pair currently applied, so the next tick (or the effect's cleanup) can
+  // remove exactly these before adding/leaving the viewport unclipped.
+  const slabPlanesRef = useRef<ReturnType<typeof vtkPlane.newInstance>[]>([]);
+  const [movieOn, setMovieOn] = useState(false);
+  const [movieOpen, setMovieOpen] = useState(false);
+  const [movieAxis, setMovieAxis] = useState<MovieAxis>(DEFAULT_MOVIE_AXIS);
+  const [movieSpeed, setMovieSpeed] = useState(DEFAULT_MOVIE_SPEED);
+  // Read inside the rAF loop below instead of in its dependency array, so dragging the speed
+  // slider or switching axis mid-spin doesn't tear down and restart the animation loop.
+  const movieAxisRef = useRef(movieAxis);
+  const movieSpeedRef = useRef(movieSpeed);
+  movieAxisRef.current = movieAxis;
+  movieSpeedRef.current = movieSpeed;
   const isCT = found?.series.modality === 'CT';
+
+  function toggleMovie() {
+    setMovieOn((v) => !v);
+  }
 
   function handleResetView(event: React.MouseEvent) {
     event.stopPropagation();
@@ -106,6 +212,12 @@ export default function Viewport3D({ slotId, seriesInstanceUID, active, onActiva
     setSlicerOn(false);
     setRenderMode(DEFAULT_RENDER_MODE);
     setLightingOpen(false);
+    setSlabSyncOn(false);
+    setSlabSyncPlane(DEFAULT_SLAB_SYNC_PLANE);
+    setMovieOn(false);
+    setMovieOpen(false);
+    setMovieAxis(DEFAULT_MOVIE_AXIS);
+    setMovieSpeed(DEFAULT_MOVIE_SPEED);
     if (viewport) renderingEngine.renderViewport(viewportId);
   }
 
@@ -173,6 +285,71 @@ export default function Viewport3D({ slotId, seriesInstanceUID, active, onActiva
     renderingEngine.renderViewport(viewportId);
   }, [preset, ambient, diffuse, specular, status, viewportId]);
 
+  // Drives the automatic rotation ("movie") loop. Deliberately depends only on movieOn/status/
+  // viewportId -- movieAxisRef/movieSpeedRef let the loop pick up a changed axis or speed on its
+  // very next frame without tearing down and restarting requestAnimationFrame.
+  useEffect(() => {
+    if (!movieOn || status !== 'ready') return;
+    const renderingEngine = getOrCreateRenderingEngine();
+    let frameId: number;
+    let lastTimeMs: number | null = null;
+    let elapsedSeconds = 0;
+
+    function tick(nowMs: number) {
+      const viewport = renderingEngine.getViewport(viewportId) as Types.IVolumeViewport | undefined;
+      if (viewport && lastTimeMs !== null) {
+        const dtSeconds = Math.min((nowMs - lastTimeMs) / 1000, 0.1);
+        elapsedSeconds += dtSeconds;
+        const camera = viewport.getCamera();
+        const center = (camera.focalPoint ?? [0, 0, 0]) as [number, number, number];
+        const axes = getOrbitAxes(camera);
+        const speedRad = (movieSpeedRef.current * Math.PI) / 180;
+        const step = speedRad * dtSeconds;
+
+        if (movieAxisRef.current === 'turntable') {
+          orbitCamera(viewport, center, axes.up, step);
+        } else if (movieAxisRef.current === 'tilt') {
+          orbitCamera(viewport, center, axes.right, step);
+        } else {
+          // Tumble: spin around both axes at once, each scaled by a slowly, independently
+          // drifting weight -- the orientation keeps wandering instead of settling into a single
+          // repeating loop, which is what "spin around globally" asks for.
+          const upWeight = Math.cos(elapsedSeconds * 0.5);
+          const rightWeight = Math.sin(elapsedSeconds * 0.33);
+          orbitCamera(viewport, center, axes.up, step * upWeight);
+          orbitCamera(viewport, center, axes.right, step * rightWeight);
+        }
+        renderingEngine.renderViewport(viewportId);
+      }
+      lastTimeMs = nowMs;
+      frameId = requestAnimationFrame(tick);
+    }
+
+    frameId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frameId);
+  }, [movieOn, status, viewportId]);
+
+  // Pressing Space while this pane is active toggles the movie, the same shortcut that plays/
+  // pauses the 2D stack and MPR panes' own auto-advance.
+  useEffect(() => {
+    if (status !== 'ready') return;
+    return registerViewportControls(slotId, { toggleCine: toggleMovie });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [slotId, status, movieOn]);
+
+  // A manual drag competes with the automatic spin (both move the same camera each frame), so
+  // starting one pauses the other -- the same rule SliceScrubber applies when a user grabs its bar
+  // mid-playback.
+  useEffect(() => {
+    const element = elementRef.current;
+    if (!element || !movieOn) return;
+    function pauseMovie() {
+      setMovieOn(false);
+    }
+    element.addEventListener('mousedown', pauseMovie);
+    return () => element.removeEventListener('mousedown', pauseMovie);
+  }, [movieOn]);
+
   useEffect(() => {
     const toolGroup = cornerstoneTools.ToolGroupManager.getToolGroup(VOLUME3D_TOOL_GROUP_ID);
     if (!toolGroup || status !== 'ready') return;
@@ -206,6 +383,62 @@ export default function Viewport3D({ slotId, seriesInstanceUID, active, onActiva
     }
     getOrCreateRenderingEngine().renderViewport(viewportId);
   }, [slicerOn, status, viewportId]);
+
+  // Keeps the volume clipped to the slab the chosen MPR pane's slice position, tilt and
+  // Crosshairs slab-thickness handle are currently showing -- polled every frame (cheap getters,
+  // only while the option is on) rather than wired to a specific Cornerstone3D event, since
+  // slice/camera/slab-thickness changes on that pane fire from several different places and the
+  // thickness handle in particular isn't tied to a dedicated event. Reading the driving
+  // viewport's live state directly also means this keeps tracking it even if that pane's
+  // Crosshairs tool itself is passive/disabled -- slab thickness lives on the viewport, not the
+  // tool (see volumeSlabSync.ts).
+  useEffect(() => {
+    if (!slabSyncOn || status !== 'ready') return;
+    const renderingEngine = getOrCreateRenderingEngine();
+    const viewport = renderingEngine.getViewport(viewportId) as Types.IVolumeViewport | undefined;
+    if (!viewport) return;
+
+    let frameId: number;
+    function tick() {
+      if (!viewport) return;
+      // Only match a plane pane that's showing this same series -- the layout doesn't guarantee
+      // every slot holds the same series, and clipping to another series' slice geometry would
+      // be meaningless (different series can have an entirely different spatial frame).
+      const slot = useViewerStore
+        .getState()
+        .slots.find((s) => s.kind === slabSyncPlane && s.seriesInstanceUID === seriesInstanceUID);
+      const drivingViewport = slot
+        ? (getOrCreateRenderingEngine().getViewport(`viewport-${slot.id}`) as Types.IVolumeViewport | undefined)
+        : undefined;
+      const camera = drivingViewport?.getCamera();
+
+      if (drivingViewport && camera?.focalPoint && camera.viewPlaneNormal) {
+        const rawThicknessMm = drivingViewport.getSlabThickness();
+        setSlabThicknessMm(effectiveSlabThicknessMm(rawThicknessMm));
+        const pair = buildSlabPlanes(camera.focalPoint, camera.viewPlaneNormal, rawThicknessMm);
+        slabPlanesRef.current = applySlabClippingPlanes(viewport, pair, slabPlanesRef.current);
+        renderingEngine.renderViewport(viewportId);
+      } else {
+        // The chosen plane's pane isn't present (e.g. a layout without all three MPR panes) --
+        // nothing to match against, so leave the volume unclipped rather than guess.
+        setSlabThicknessMm(null);
+        if (slabPlanesRef.current.length) {
+          clearSlabClippingPlanes(viewport, slabPlanesRef.current);
+          slabPlanesRef.current = [];
+          renderingEngine.renderViewport(viewportId);
+        }
+      }
+      frameId = requestAnimationFrame(tick);
+    }
+    frameId = requestAnimationFrame(tick);
+
+    return () => {
+      cancelAnimationFrame(frameId);
+      clearSlabClippingPlanes(viewport, slabPlanesRef.current);
+      slabPlanesRef.current = [];
+      renderingEngine.renderViewport(viewportId);
+    };
+  }, [slabSyncOn, slabSyncPlane, status, viewportId, seriesInstanceUID]);
 
   useEffect(() => {
     if (status !== 'ready' || !found || !isCT) return;
@@ -269,7 +502,7 @@ export default function Viewport3D({ slotId, seriesInstanceUID, active, onActiva
         </div>
         <div className="overlay-corner top-right">
           <div>3D VOLUME</div>
-          <button type="button" className="viewport-reset-button" onClick={handleResetView} aria-label="Reset view">
+          <button type="button" className="viewport-reset-button" onClick={handleResetView} aria-label="Reset view" title="Reset view">
             <IconResetView />
           </button>
         </div>
@@ -285,16 +518,72 @@ export default function Viewport3D({ slotId, seriesInstanceUID, active, onActiva
         <button
           type="button"
           className={slicerOn ? 'toggle-on' : ''}
-          onClick={() => setSlicerOn((v) => !v)}
+          onClick={() =>
+            setSlicerOn((v) => {
+              const next = !v;
+              // The slicer's box crop and the slab match both clip the same actors by adding
+              // their own vtk.js clipping planes -- leaving both on would intersect the two
+              // (and the slicer's own reset/update logic removes every plane it doesn't own,
+              // silently wiping the slab's), so each turns the other off instead of combining.
+              if (next) setSlabSyncOn(false);
+              return next;
+            })
+          }
+          title="Crop the volume with a draggable box"
         >
           Slicer
         </button>
         <button
           type="button"
+          className={slabSyncOn ? 'toggle-on' : ''}
+          onClick={() =>
+            setSlabSyncOn((v) => {
+              const next = !v;
+              if (next) setSlicerOn(false);
+              return next;
+            })
+          }
+          title="Clip the volume to the slab the chosen MPR pane's slice position, tilt and thickness currently show"
+        >
+          Slab Match
+        </button>
+        {slabSyncOn && (
+          <>
+            <select
+              value={slabSyncPlane}
+              onChange={(e) => setSlabSyncPlane(e.target.value as SlabSyncPlane)}
+              aria-label="Plane driving the slab match"
+            >
+              {SLAB_SYNC_PLANES.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.label}
+                </option>
+              ))}
+            </select>
+            <span className="viewport-3d-slab-readout">
+              {slabThicknessMm !== null ? `${slabThicknessMm.toFixed(1)} mm` : '—'}
+            </span>
+          </>
+        )}
+        <button
+          type="button"
           className={lightingOpen ? 'toggle-on' : ''}
-          onClick={() => setLightingOpen((v) => !v)}
+          onClick={() => {
+            setMovieOpen(false);
+            setLightingOpen((v) => !v);
+          }}
         >
           Lighting
+        </button>
+        <button
+          type="button"
+          className={movieOn || movieOpen ? 'toggle-on' : ''}
+          onClick={() => {
+            setLightingOpen(false);
+            setMovieOpen((v) => !v);
+          }}
+        >
+          Movie
         </button>
         {isCT && (
           <select
@@ -347,6 +636,44 @@ export default function Viewport3D({ slotId, seriesInstanceUID, active, onActiva
               value={specular}
               onChange={(e) => setSpecular(Number(e.target.value))}
               aria-label="Specular highlight"
+            />
+          </label>
+        </div>
+      )}
+      {movieOpen && (
+        <div className="viewport-3d-movie" onClick={(e) => e.stopPropagation()}>
+          <div className="viewport-3d-movie-row">
+            <button
+              type="button"
+              className="slice-play-button"
+              onClick={toggleMovie}
+              aria-label={movieOn ? 'Pause rotation' : 'Play rotation'}
+            >
+              {movieOn ? '⏸' : '▶'}
+            </button>
+            <select
+              value={movieAxis}
+              onChange={(e) => setMovieAxis(e.target.value as MovieAxis)}
+              aria-label="Rotation axis"
+              title="Turntable and Tilt spin around one fixed axis; Tumble spins freely in all directions"
+            >
+              {MOVIE_AXES.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <label>
+            <span>Speed</span>
+            <input
+              type="range"
+              min={MIN_MOVIE_SPEED}
+              max={MAX_MOVIE_SPEED}
+              step={5}
+              value={movieSpeed}
+              onChange={(e) => setMovieSpeed(Number(e.target.value))}
+              aria-label="Rotation speed"
             />
           </label>
         </div>
