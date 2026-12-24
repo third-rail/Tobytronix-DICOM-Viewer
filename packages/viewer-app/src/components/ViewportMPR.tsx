@@ -1,14 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
-import { Enums, setVolumesForViewports, type Types } from '@cornerstonejs/core';
+import { Enums, eventTarget, setVolumesForViewports, type Types } from '@cornerstonejs/core';
 import * as cornerstoneTools from '@cornerstonejs/tools';
 import { ensureCornerstoneInitialized } from '../cornerstone/init';
 import { getOrCreateRenderingEngine } from '../cornerstone/renderingEngine';
 import { getOrCreateVolumeForSeries, volumeIdForSeries } from '../cornerstone/volumes';
 import { MPR_TOOL_GROUP_ID } from '../cornerstone/toolGroups';
+import { registerViewportControls } from '../cornerstone/activeViewportControls';
 import { computeEdgeOrientationLabels, type EdgeOrientationLabels } from '../cornerstone/orientationLabels';
 import { useViewerStore, findSeries } from '../state/store';
 import type { ViewportKind } from '../state/store';
 import { IconResetView } from './icons';
+import SliceScrubber from './SliceScrubber';
 
 interface Props {
   slotId: string;
@@ -38,6 +40,7 @@ export default function ViewportMPR({ slotId, seriesInstanceUID, kind, active, o
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [sliceInfo, setSliceInfo] = useState({ index: 0, count: 0 });
   const [edgeLabels, setEdgeLabels] = useState<EdgeOrientationLabels | null>(null);
+  const [volumeProgress, setVolumeProgress] = useState<number | null>(null);
   const viewportRef = useRef<Types.IVolumeViewport | null>(null);
 
   function handleResetView(event: React.MouseEvent) {
@@ -54,8 +57,20 @@ export default function ViewportMPR({ slotId, seriesInstanceUID, kind, active, o
     async function setup() {
       if (!found) return;
       setStatus('loading');
+      setVolumeProgress(0);
       await ensureCornerstoneInitialized();
       if (cancelled || !elementRef.current) return;
+
+      // Volume construction (getOrCreateVolumeForSeries, below) streams in voxels frame by frame --
+      // Cornerstone only invokes its own load() callback once, on completion, but fires this event
+      // on every frame in the meantime, so it's the only way to show incremental progress.
+      const volumeId = volumeIdForSeries(found.series.seriesInstanceUID);
+      const onVolumeProgress = (evt: Types.EventTypes.ImageVolumeModifiedEvent) => {
+        const { volumeId: modifiedVolumeId, framesProcessed, numberOfFrames } = evt.detail;
+        if (modifiedVolumeId !== volumeId || !numberOfFrames) return;
+        setVolumeProgress(Math.round((framesProcessed / numberOfFrames) * 100));
+      };
+      eventTarget.addEventListener(Enums.Events.IMAGE_VOLUME_MODIFIED, onVolumeProgress as EventListener);
 
       try {
         const renderingEngine = getOrCreateRenderingEngine();
@@ -71,6 +86,7 @@ export default function ViewportMPR({ slotId, seriesInstanceUID, kind, active, o
 
         const volume = await getOrCreateVolumeForSeries(found.series);
         if (cancelled) return;
+        setVolumeProgress(null);
 
         const toolGroup = cornerstoneTools.ToolGroupManager.getToolGroup(MPR_TOOL_GROUP_ID);
         if (toolGroup && !toolGroup.getViewportIds().includes(viewportId)) {
@@ -84,6 +100,7 @@ export default function ViewportMPR({ slotId, seriesInstanceUID, kind, active, o
 
         const viewport = renderingEngine.getViewport(viewportId) as Types.IVolumeViewport;
         viewportRef.current = viewport;
+        const unregisterControls = registerViewportControls(slotId, { scroll: (delta) => viewport.scroll(delta) });
         const updateSlice = () => {
           setSliceInfo({
             index: viewport.getCurrentImageIdIndex() + 1,
@@ -100,10 +117,13 @@ export default function ViewportMPR({ slotId, seriesInstanceUID, kind, active, o
         return () => {
           element.removeEventListener(Enums.Events.VOLUME_NEW_IMAGE, updateSlice);
           element.removeEventListener(Enums.Events.CAMERA_MODIFIED, updateSlice);
+          unregisterControls();
         };
       } catch (err) {
         console.error('Failed to set up MPR viewport', err);
         if (!cancelled) setStatus('error');
+      } finally {
+        eventTarget.removeEventListener(Enums.Events.IMAGE_VOLUME_MODIFIED, onVolumeProgress as EventListener);
       }
     }
 
@@ -158,7 +178,18 @@ export default function ViewportMPR({ slotId, seriesInstanceUID, kind, active, o
           </>
         )}
       </div>
-      {status === 'loading' && <div className="viewport-status">Building volume…</div>}
+      {status === 'ready' && (
+        <SliceScrubber
+          index={sliceInfo.index}
+          count={sliceInfo.count}
+          onSeek={(delta) => viewportRef.current?.scroll(delta)}
+        />
+      )}
+      {status === 'loading' && (
+        <div className="viewport-status">
+          Building volume…{volumeProgress !== null && ` ${volumeProgress}%`}
+        </div>
+      )}
       {status === 'error' && <div className="viewport-status error">Could not build MPR volume</div>}
     </div>
   );
