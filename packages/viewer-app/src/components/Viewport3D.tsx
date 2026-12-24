@@ -155,6 +155,14 @@ function clearSlabClippingPlanes(viewport: Types.IVolumeViewport, planes: Return
   }
 }
 
+/** Exact-equality check for the two Point3s the slab-sync rAF loop reads every frame -- both come
+ * straight from a Cornerstone3D getCamera() read, which returns the same stored floats back
+ * unchanged (no recomputation/rounding) when the camera genuinely hasn't moved, so this is enough
+ * to tell "nothing changed this frame" from "it moved" without any epsilon. */
+function pointEquals(a: Types.Point3, b: Types.Point3): boolean {
+  return a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
+}
+
 export default function Viewport3D({ slotId, seriesInstanceUID, active, onActivate }: Props) {
   const elementRef = useRef<HTMLDivElement>(null);
   const viewportId = `viewport-${slotId}`;
@@ -184,6 +192,13 @@ export default function Viewport3D({ slotId, seriesInstanceUID, active, onActiva
   // The clipping-plane pair currently applied, so the next tick (or the effect's cleanup) can
   // remove exactly these before adding/leaving the viewport unclipped.
   const slabPlanesRef = useRef<ReturnType<typeof vtkPlane.newInstance>[]>([]);
+  // The driving MPR pane's camera/thickness as of the last tick that actually rebuilt the clip --
+  // lets the rAF loop below skip the rebuild (and the render it forces) on every other frame,
+  // which otherwise ran unconditionally even while only this pane's own camera was being dragged
+  // and the driving pane hadn't moved at all, fighting the drag's own render loop for no reason.
+  const lastSlabStateRef = useRef<{ focalPoint: Types.Point3; viewPlaneNormal: Types.Point3; rawThicknessMm: number } | null>(
+    null,
+  );
   const [movieOn, setMovieOn] = useState(false);
   const [movieOpen, setMovieOpen] = useState(false);
   const [movieAxis, setMovieAxis] = useState<MovieAxis>(DEFAULT_MOVIE_AXIS);
@@ -414,14 +429,24 @@ export default function Viewport3D({ slotId, seriesInstanceUID, active, onActiva
 
       if (drivingViewport && camera?.focalPoint && camera.viewPlaneNormal) {
         const rawThicknessMm = drivingViewport.getSlabThickness();
-        setSlabThicknessMm(effectiveSlabThicknessMm(rawThicknessMm));
-        const pair = buildSlabPlanes(camera.focalPoint, camera.viewPlaneNormal, rawThicknessMm);
-        slabPlanesRef.current = applySlabClippingPlanes(viewport, pair, slabPlanesRef.current);
-        renderingEngine.renderViewport(viewportId);
+        const last = lastSlabStateRef.current;
+        const unchanged =
+          !!last &&
+          last.rawThicknessMm === rawThicknessMm &&
+          pointEquals(last.focalPoint, camera.focalPoint) &&
+          pointEquals(last.viewPlaneNormal, camera.viewPlaneNormal);
+        if (!unchanged) {
+          setSlabThicknessMm(effectiveSlabThicknessMm(rawThicknessMm));
+          const pair = buildSlabPlanes(camera.focalPoint, camera.viewPlaneNormal, rawThicknessMm);
+          slabPlanesRef.current = applySlabClippingPlanes(viewport, pair, slabPlanesRef.current);
+          renderingEngine.renderViewport(viewportId);
+          lastSlabStateRef.current = { focalPoint: camera.focalPoint, viewPlaneNormal: camera.viewPlaneNormal, rawThicknessMm };
+        }
       } else {
         // The chosen plane's pane isn't present (e.g. a layout without all three MPR panes) --
         // nothing to match against, so leave the volume unclipped rather than guess.
         setSlabThicknessMm(null);
+        lastSlabStateRef.current = null;
         if (slabPlanesRef.current.length) {
           clearSlabClippingPlanes(viewport, slabPlanesRef.current);
           slabPlanesRef.current = [];
@@ -436,6 +461,7 @@ export default function Viewport3D({ slotId, seriesInstanceUID, active, onActiva
       cancelAnimationFrame(frameId);
       clearSlabClippingPlanes(viewport, slabPlanesRef.current);
       slabPlanesRef.current = [];
+      lastSlabStateRef.current = null;
       renderingEngine.renderViewport(viewportId);
     };
   }, [slabSyncOn, slabSyncPlane, status, viewportId, seriesInstanceUID]);
