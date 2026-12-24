@@ -1,4 +1,4 @@
-import { getEnabledElementByViewportId } from '@cornerstonejs/core';
+import { getEnabledElementByViewportId, type Types } from '@cornerstonejs/core';
 import * as cornerstoneTools from '@cornerstonejs/tools';
 import { useEffect, useState } from 'react';
 import { registerViewportControls } from '../cornerstone/activeViewportControls';
@@ -7,11 +7,19 @@ interface Props {
   slotId: string;
   viewportId: string;
   numberOfFrames: number;
+  currentFrame: number;
   isPlaying: boolean;
   onPlayingChange: (playing: boolean) => void;
 }
 
-export default function CineControls({ slotId, viewportId, isPlaying, onPlayingChange }: Props) {
+export default function CineControls({
+  slotId,
+  viewportId,
+  numberOfFrames,
+  currentFrame,
+  isPlaying,
+  onPlayingChange,
+}: Props) {
   const [fps, setFps] = useState(15);
 
   function togglePlay() {
@@ -24,6 +32,20 @@ export default function CineControls({ slotId, viewportId, isPlaying, onPlayingC
       cornerstoneTools.utilities.cine.playClip(element, { framesPerSecond: fps, loop: true });
     }
     onPlayingChange(!isPlaying);
+  }
+
+  // Seeking while playing would fight the cine clip's own frame-advance timer (it ignores the
+  // viewport's actual current index between ticks), so dragging the bar pauses playback first --
+  // the same behavior most video players use for a scrub bar.
+  function handleSeek(event: React.ChangeEvent<HTMLInputElement>) {
+    const enabled = getEnabledElementByViewportId(viewportId);
+    if (!enabled) return;
+    if (isPlaying) {
+      cornerstoneTools.utilities.cine.stopClip(enabled.viewport.element);
+      onPlayingChange(false);
+    }
+    const index = Number(event.target.value) - 1;
+    (enabled.viewport as Types.IStackViewport).setImageIdIndex(index);
   }
 
   // Exposes the Space-bar shortcut a way to reach this specific pane's play/pause without every
@@ -39,6 +61,15 @@ export default function CineControls({ slotId, viewportId, isPlaying, onPlayingC
       <button type="button" onClick={togglePlay} aria-label={isPlaying ? 'Pause cine' : 'Play cine'}>
         {isPlaying ? '⏸' : '▶'}
       </button>
+      <input
+        type="range"
+        className="cine-seek"
+        min={1}
+        max={Math.max(numberOfFrames, 1)}
+        value={currentFrame}
+        onChange={handleSeek}
+        aria-label="Seek cine frame"
+      />
       <label>
         FPS
         <input

@@ -9,6 +9,7 @@ import { canvasPixelsPerMm, computeScaleBar, type ScaleBarResult } from '../corn
 import { useViewerStore, findSeries } from '../state/store';
 import type { DicomSeries, DicomStudy } from '../types/dicom';
 import CineControls from './CineControls';
+import SliceScrubber from './SliceScrubber';
 import { IconResetView } from './icons';
 
 interface Props {
@@ -161,13 +162,20 @@ export default function Viewport2D({ slotId, seriesInstanceUID, active, onActiva
       <ViewportOverlay study={found.study} series={found.series} overlay={overlay} onResetView={handleResetView} />
       {status === 'loading' && <div className="viewport-status">Loading image…</div>}
       {status === 'error' && <div className="viewport-status error">Could not decode this image</div>}
-      {found.series.isMultiframeCine && (
+      {found.series.isMultiframeCine ? (
         <CineControls
           slotId={slotId}
           viewportId={viewportId}
           numberOfFrames={overlay.count}
+          currentFrame={overlay.index}
           isPlaying={isCinePlaying}
           onPlayingChange={setCinePlaying}
+        />
+      ) : (
+        <SliceScrubber
+          index={overlay.index}
+          count={overlay.count}
+          onSeek={(delta) => viewportRef.current?.scroll(delta)}
         />
       )}
     </div>
