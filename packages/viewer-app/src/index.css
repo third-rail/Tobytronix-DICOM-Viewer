@@ -135,6 +135,22 @@ input {
   gap: 12px;
 }
 
+.empty-state-recent {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.empty-state-forget {
+  font-size: 12px;
+  color: var(--text-dim);
+  background: none;
+  border: none;
+  cursor: pointer;
+  text-decoration: underline;
+  padding: 0;
+}
+
 .muted {
   color: var(--text-dim);
 }
