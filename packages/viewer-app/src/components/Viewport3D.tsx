@@ -3,14 +3,18 @@ import { Enums, setVolumesForViewports, type Types } from '@cornerstonejs/core';
 import * as cornerstoneTools from '@cornerstonejs/tools';
 import type { VolumeCroppingTool } from '@cornerstonejs/tools';
 import vtkPlane from '@kitware/vtk.js/Common/DataModel/Plane.js';
-import type { vtkAbstractMapper } from '@kitware/vtk.js/Rendering/Core/AbstractMapper';
 import { ensureCornerstoneInitialized } from '../cornerstone/init';
 import { getOrCreateRenderingEngine } from '../cornerstone/renderingEngine';
 import { getOrCreateVolumeForSeries, volumeIdForSeries } from '../cornerstone/volumes';
 import { VOLUME3D_TOOL_GROUP_ID, REFERENCE_LINE_COLOR_BY_KIND } from '../cornerstone/toolGroups';
 import { getOrCreateBoneLabelmapForVolume, boneLabelmapVolumeIdForVolume, BONE_SEGMENT_INDEX } from '../cornerstone/boneThreshold';
 import { showLabelmapAsSurface, removeSegmentationFromViewport, segmentationIdForVolume, setSegmentColor } from '../cornerstone/segmentation';
-import { buildSlabPlanes, effectiveSlabThicknessMm, type SlabPlanePair } from '../cornerstone/volumeSlabSync';
+import {
+  applySlabClippingPlanes,
+  buildSlabPlanes,
+  clearSlabClippingPlanes,
+  effectiveSlabThicknessMm,
+} from '../cornerstone/volumeSlabSync';
 import { getOrbitAxes, orbitCamera } from '../cornerstone/volumeRotation';
 import { registerViewportControls } from '../cornerstone/activeViewportControls';
 import { useViewerStore, findSeries } from '../state/store';
@@ -104,55 +108,6 @@ function applyVolumeShading(
 function setVolumeActorVisible(viewport: Types.IVolumeViewport, visible: boolean) {
   const actor = viewport.getDefaultActor()?.actor as Types.VolumeActor | undefined;
   actor?.setVisibility(visible);
-}
-
-/** Every actor currently in the viewport whose mapper supports vtk.js clipping planes -- the
- * volume render and/or the bone surface mesh, whichever the current render mode has visible --
- * found fresh each call rather than cached, so a render-mode switch that adds or removes an actor
- * (see the renderMode effect below) is picked up on the very next slab-sync tick with no extra
- * wiring. */
-function getClippableMappers(viewport: Types.IVolumeViewport): vtkAbstractMapper[] {
-  const mappers: vtkAbstractMapper[] = [];
-  for (const { actor } of viewport.getActors()) {
-    const getMapper = (actor as { getMapper?: () => vtkAbstractMapper }).getMapper;
-    const mapper = getMapper?.call(actor);
-    if (mapper && typeof mapper.addClippingPlane === 'function') {
-      mappers.push(mapper);
-    }
-  }
-  return mappers;
-}
-
-/** Replaces whichever slab clipping planes a previous call applied (if any) with a fresh pair
- * built from `pair`, across every clippable actor currently in the viewport. Recreates rather
- * than mutates the plane instances in place, matching how Cornerstone3D's own VolumeCroppingTool
- * keeps its own box-crop planes in sync as they move. Returns the new planes, to pass back in as
- * `previous` next time. */
-function applySlabClippingPlanes(
-  viewport: Types.IVolumeViewport,
-  pair: SlabPlanePair,
-  previous: ReturnType<typeof vtkPlane.newInstance>[],
-): ReturnType<typeof vtkPlane.newInstance>[] {
-  const mappers = getClippableMappers(viewport);
-  for (const plane of previous) {
-    for (const mapper of mappers) mapper.removeClippingPlane(plane);
-  }
-  const planes = [vtkPlane.newInstance(pair.near), vtkPlane.newInstance(pair.far)];
-  for (const mapper of mappers) {
-    for (const plane of planes) mapper.addClippingPlane(plane);
-  }
-  return planes;
-}
-
-/** Undoes applySlabClippingPlanes -- removes `planes` from every clippable actor currently in the
- * viewport, so turning "Slab Match" off (or switching away from this series/unmounting) restores
- * the full, unclipped render. */
-function clearSlabClippingPlanes(viewport: Types.IVolumeViewport, planes: ReturnType<typeof vtkPlane.newInstance>[]) {
-  if (!planes.length) return;
-  const mappers = getClippableMappers(viewport);
-  for (const plane of planes) {
-    for (const mapper of mappers) mapper.removeClippingPlane(plane);
-  }
 }
 
 /** Exact-equality check for the two Point3s the slab-sync rAF loop reads every frame -- both come
@@ -413,6 +368,27 @@ export default function Viewport3D({ slotId, seriesInstanceUID, active, onActiva
     const viewport = renderingEngine.getViewport(viewportId) as Types.IVolumeViewport | undefined;
     if (!viewport) return;
 
+    // Cornerstone3D's own Viewport.setCamera() -- called on every orbit step of a manual drag,
+    // the rotation movie, and VolumeCropping's handle drags alike -- reorients whichever clip
+    // planes a volume actor's mapper already has (ours, added via applySlabClippingPlanes) to
+    // face *this* viewport's own new camera direction, at its default near-zero thickness, the
+    // same thing it does for a plain MPR pane's own slab (see Viewport.js's
+    // updateClippingPlanesForActors). That's what made the slab disappear/flicker while rotating
+    // and stay wrong until the driving MPR pane's own camera next moved and the tick() loop above
+    // rebuilt it from scratch: nothing here was watching *this* viewport's camera, only the
+    // driving pane's. Re-asserting our own last-known-good planes right after every one of this
+    // viewport's own camera changes undoes that overwrite before the next paint, keeping the clip
+    // pinned to the driving pane regardless of how this pane's camera moves.
+    function restoreSlabPlanesAfterOwnCameraChange() {
+      if (!viewport) return;
+      const last = lastSlabStateRef.current;
+      if (!last) return;
+      const pair = buildSlabPlanes(last.focalPoint, last.viewPlaneNormal, last.rawThicknessMm);
+      slabPlanesRef.current = applySlabClippingPlanes(viewport, pair, slabPlanesRef.current);
+    }
+    const element = elementRef.current;
+    element?.addEventListener(Enums.Events.CAMERA_MODIFIED, restoreSlabPlanesAfterOwnCameraChange);
+
     let frameId: number;
     function tick() {
       if (!viewport) return;
@@ -459,6 +435,7 @@ export default function Viewport3D({ slotId, seriesInstanceUID, active, onActiva
 
     return () => {
       cancelAnimationFrame(frameId);
+      element?.removeEventListener(Enums.Events.CAMERA_MODIFIED, restoreSlabPlanesAfterOwnCameraChange);
       clearSlabClippingPlanes(viewport, slabPlanesRef.current);
       slabPlanesRef.current = [];
       lastSlabStateRef.current = null;
