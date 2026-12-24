@@ -105,6 +105,11 @@ interface ViewerState {
 
   seriesViewMemory: Record<string, SeriesViewMemory>;
 
+  /** A pending Arrow-annotation label prompt, shown by ArrowLabelPrompt -- not window.prompt(),
+   * which Electron's renderer doesn't implement (it's a no-op there), and which can be silently
+   * dismissed by a browser's popup/dialog suppression. Null when no prompt is open. */
+  arrowLabelRequest: { initialValue: string; resolve: (value: string | null) => void } | null;
+
   setLoading: (loading: boolean) => void;
   setLoadError: (error: string | null) => void;
   addStudies: (studies: DicomStudy[]) => void;
@@ -138,6 +143,11 @@ interface ViewerState {
   /** Clears one plane's remembered slice index, e.g. when that pane is reset back to the image's
    * loaded defaults -- leaves the shared voiRange and every other plane's remembered slice alone. */
   forgetSeriesView: (seriesInstanceUID: string, kind: ViewportKind) => void;
+
+  /** Opens the Arrow label prompt; resolve is called with the typed text, or null if cancelled. */
+  requestArrowLabel: (initialValue: string, resolve: (value: string | null) => void) => void;
+  /** Closes the Arrow label prompt, resolving its pending promise with the given value. */
+  resolveArrowLabel: (value: string | null) => void;
 }
 
 export const useViewerStore = create<ViewerState>((set, get) => ({
@@ -159,6 +169,8 @@ export const useViewerStore = create<ViewerState>((set, get) => ({
   measurements: [],
 
   seriesViewMemory: {},
+
+  arrowLabelRequest: null,
 
   setLoading: (loading) => set({ isLoading: loading }),
   setLoadError: (error) => set({ loadError: error }),
@@ -261,6 +273,13 @@ export const useViewerStore = create<ViewerState>((set, get) => ({
           [seriesInstanceUID]: { voiRange: existing.voiRange, sliceIndexByPlane: restSlices },
         },
       };
+    }),
+
+  requestArrowLabel: (initialValue, resolve) => set({ arrowLabelRequest: { initialValue, resolve } }),
+  resolveArrowLabel: (value) =>
+    set((state) => {
+      state.arrowLabelRequest?.resolve(value);
+      return { arrowLabelRequest: null };
     }),
 }));
 

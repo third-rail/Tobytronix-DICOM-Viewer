@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { useRef } from 'react';
 import { useViewerStore, findSeries } from '../state/store';
 import type { LayoutPreset, ViewportKind } from '../state/store';
 import { ANNOTATION_TOOL_NAMES, setPrimaryTool, STACK_TOOL_GROUP_ID, MPR_TOOL_GROUP_ID } from '../cornerstone/toolGroups';
@@ -117,10 +118,38 @@ export default function Toolbar() {
   const invertedSlotIds = useViewerStore((s) => s.invertedSlotIds);
   const isActiveInverted = !!activeSlotId && (invertedSlotIds[activeSlotId] ?? false);
 
+  // Crosshairs is the only toolbar tool that's a real on/off toggle rather than a straight pick
+  // from the list -- every other tool is "radio button" style (picking one always just makes it
+  // the one active tool), so clicking the already-active one is a no-op for them, but Toby
+  // expects clicking Crosshairs again to turn it off and go back to whatever he was using before,
+  // not stay stuck on. Remembered only in this ref (not the store) since it's pure toolbar-click
+  // bookkeeping, not state any other part of the app needs to read.
+  const toolBeforeCrosshairsRef = useRef<PrimaryToolName>('WindowLevel');
+
   function handleToolSelect(tool: PrimaryToolName) {
+    if (tool === 'Crosshairs' && primaryTool === 'Crosshairs') {
+      handleToolSelect(toolBeforeCrosshairsRef.current);
+      return;
+    }
+    if (tool === 'Crosshairs') {
+      toolBeforeCrosshairsRef.current = primaryTool;
+    }
     setPrimaryToolInStore(tool);
     setPrimaryTool(STACK_TOOL_GROUP_ID, tool);
     setPrimaryTool(MPR_TOOL_GROUP_ID, tool);
+  }
+
+  function handleLayoutChange(nextLayout: LayoutPreset) {
+    // Crosshairs is a toolbar button like any other, so it can be picked while on a layout that
+    // has no MPR panes at all (it just sits active-but-invisible in the MPR tool group, which
+    // keeps existing even when no MPR viewport is currently attached to it). Without this, picking
+    // MPR + 3D afterward would make crosshairs appear to switch themselves on -- really it's the
+    // same still-active selection from before, just finally visible once MPR panes exist to show
+    // it on. Crosshairs should only ever be on because Toby picked it after seeing the MPR panes.
+    if (nextLayout === 'mpr3d' && primaryTool === 'Crosshairs') {
+      handleToolSelect('WindowLevel');
+    }
+    setLayout(nextLayout);
   }
 
   return (
@@ -188,7 +217,7 @@ export default function Toolbar() {
       <div className="toolbar-group toolbar-group-layout" role="group" aria-label="Layout">
         <label className="layout-picker">
           Layout
-          <select value={layout} onChange={(e) => setLayout(e.target.value as LayoutPreset)}>
+          <select value={layout} onChange={(e) => handleLayoutChange(e.target.value as LayoutPreset)}>
             {LAYOUTS.map((l) => (
               <option key={l.id} value={l.id}>
                 {l.label}

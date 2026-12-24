@@ -15,6 +15,7 @@ import RightPanel from './RightPanel';
 import ViewportGrid from './ViewportGrid';
 import PopoutView from './PopoutView';
 import VersionLabel from './VersionLabel';
+import ArrowLabelPrompt from './ArrowLabelPrompt';
 
 export default function App() {
   const studies = useViewerStore((s) => s.studies);
@@ -70,6 +71,7 @@ export default function App() {
         <ViewportGrid />
         {rightPanelOpen && <RightPanel />}
       </div>
+      <ArrowLabelPrompt />
     </div>
   );
 }
