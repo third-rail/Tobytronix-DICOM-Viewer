@@ -590,9 +590,17 @@ body.resizing-panel {
   overflow: hidden;
 }
 
-.viewport-pane.active {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
+/* A plain outline/border on .viewport-pane itself is invisible here: .viewport-canvas-host is an
+   absolutely-positioned sibling that fully covers the pane and paints over the pane's own box
+   decorations. A dedicated ring element, inserted after the canvas host in the DOM, paints on top
+   of it instead. */
+.viewport-active-ring {
+  position: absolute;
+  inset: 0;
+  box-shadow:
+    inset 0 0 0 3px var(--accent),
+    0 0 10px 1px rgba(77, 182, 172, 0.6);
+  pointer-events: none;
 }
 
 .viewport-pane.empty {
@@ -628,6 +636,16 @@ body.resizing-panel {
      a low-opacity chip behind the text keeps it legible against any pixel value underneath. */
   background: rgba(0, 0, 0, 0.45);
   border-radius: 4px;
+}
+
+/* An inverted image can otherwise look identical to a deliberately dark/bright-windowed one, so
+   this label is the only cue on the pane itself (distinct from the toolbar's Invert button, which
+   only shows the state of whichever pane is currently active). */
+.inverted-badge {
+  margin-top: 2px;
+  color: #ffcf6b;
+  font-weight: 700;
+  letter-spacing: 0.04em;
 }
 
 .top-left {
@@ -738,6 +756,11 @@ body.resizing-panel {
   max-width: 260px;
   pointer-events: auto;
   accent-color: var(--accent);
+}
+
+/* MPR panes center a bottom orientation letter (P/I) at this same bottom-6px band -- clear it. */
+.slice-scrubber.clears-bottom-label {
+  bottom: 26px;
 }
 
 .viewport-reset-button {

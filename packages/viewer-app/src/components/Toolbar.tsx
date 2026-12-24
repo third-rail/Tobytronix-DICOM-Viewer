@@ -108,6 +108,8 @@ export default function Toolbar() {
   // picker in Viewport3D), and an empty slot has no image to window.
   const activeSlotKind = slots.find((s) => s.id === activeSlotId)?.kind;
   const canApplyVoiControls = !!activeSlotKind && VOI_CAPABLE_KINDS.includes(activeSlotKind);
+  const invertedSlotIds = useViewerStore((s) => s.invertedSlotIds);
+  const isActiveInverted = !!activeSlotId && (invertedSlotIds[activeSlotId] ?? false);
 
   function handleToolSelect(tool: PrimaryToolName) {
     setPrimaryToolInStore(tool);
@@ -170,6 +172,7 @@ export default function Toolbar() {
         <ToolButton
           icon={<IconInvert />}
           label="Invert"
+          active={isActiveInverted}
           disabled={!canApplyVoiControls}
           onClick={() => activeSlotId && toggleInvertForSlot(activeSlotId)}
           title={canApplyVoiControls ? 'Toggle negative (inverted grayscale)' : 'Select a 2D or MPR pane to invert'}

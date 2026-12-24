@@ -49,6 +49,8 @@ export default function ViewportMPR({ slotId, seriesInstanceUID, kind, active, o
   const elementRef = useRef<HTMLDivElement>(null);
   const viewportId = `viewport-${slotId}`;
   const studies = useViewerStore((s) => s.studies);
+  const setSlotInverted = useViewerStore((s) => s.setSlotInverted);
+  const isInverted = useViewerStore((s) => s.invertedSlotIds[slotId] ?? false);
   const found = findSeries(studies, seriesInstanceUID);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [sliceInfo, setSliceInfo] = useState({ index: 0, count: 0 });
@@ -162,6 +164,7 @@ export default function ViewportMPR({ slotId, seriesInstanceUID, kind, active, o
             voiRange: viewport.getProperties()?.voiRange,
             sliceIndex: viewport.getCurrentImageIdIndex(),
           });
+          setSlotInverted(slotId, viewport.getProperties()?.invert ?? false);
         };
         updateSlice();
         element.addEventListener(Enums.Events.VOLUME_NEW_IMAGE, updateSlice);
@@ -213,12 +216,14 @@ export default function ViewportMPR({ slotId, seriesInstanceUID, kind, active, o
       onMouseLeave={handlePointerLeave}
     >
       <div ref={elementRef} className="viewport-canvas-host" />
+      {active && <div className="viewport-active-ring" />}
       <div className="viewport-overlay">
         <div className="overlay-corner top-left">
           <div>{found.study.patientName}</div>
           <div>
             {found.series.modality} · {found.series.seriesDescription}
           </div>
+          {isInverted && <div className="inverted-badge">INVERTED</div>}
         </div>
         <div className="overlay-corner top-right">
           <div>{LABEL_BY_KIND[kind]}</div>
@@ -250,6 +255,7 @@ export default function ViewportMPR({ slotId, seriesInstanceUID, kind, active, o
           index={sliceInfo.index}
           count={sliceInfo.count}
           onSeek={(delta) => viewportRef.current?.scroll(delta)}
+          clearsBottomLabel
         />
       )}
       {status === 'loading' && (
