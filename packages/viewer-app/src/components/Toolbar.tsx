@@ -139,14 +139,22 @@ export default function Toolbar() {
     setPrimaryTool(MPR_TOOL_GROUP_ID, tool);
   }
 
+  // Crosshairs only does anything in the MPR + 3D layout -- the MPR tool group is the only one
+  // it's ever added to (see toolGroups.ts) -- so the button is disabled everywhere else instead
+  // of sitting there pickable but inert.
+  const crosshairsAvailable = layout === 'mpr3d';
+
   function handleLayoutChange(nextLayout: LayoutPreset) {
-    // Crosshairs is a toolbar button like any other, so it can be picked while on a layout that
-    // has no MPR panes at all (it just sits active-but-invisible in the MPR tool group, which
-    // keeps existing even when no MPR viewport is currently attached to it). Without this, picking
-    // MPR + 3D afterward would make crosshairs appear to switch themselves on -- really it's the
-    // same still-active selection from before, just finally visible once MPR panes exist to show
-    // it on. Crosshairs should only ever be on because Toby picked it after seeing the MPR panes.
-    if (nextLayout === 'mpr3d' && primaryTool === 'Crosshairs') {
+    if (primaryTool === 'Crosshairs' && nextLayout !== 'mpr3d') {
+      // Leaving MPR + 3D: Crosshairs can't do anything without MPR panes, so release it back to
+      // whatever was active before it, the same way turning it off by clicking it again does --
+      // otherwise left-drag would silently do nothing in the new layout.
+      handleToolSelect(toolBeforeCrosshairsRef.current);
+    } else if (primaryTool === 'Crosshairs' && nextLayout === 'mpr3d') {
+      // Defense in depth for entering MPR + 3D: Crosshairs is now disabled outside this layout,
+      // so it can't normally still be selected here, but this keeps the invariant (Crosshairs is
+      // only ever on because it was picked after the MPR panes existed) true even if primaryTool
+      // somehow carried a stale 'Crosshairs' through -- e.g. a layout change fired twice in a row.
       handleToolSelect('WindowLevel');
     }
     setLayout(nextLayout);
@@ -169,12 +177,15 @@ export default function Toolbar() {
       <div className="toolbar-group toolbar-group-tools" role="group" aria-label="Tools">
         {ANNOTATION_TOOL_NAMES.map((tool) => {
           const Icon = TOOL_ICONS[tool];
+          const disabled = tool === 'Crosshairs' && !crosshairsAvailable;
           return (
             <ToolButton
               key={tool}
               icon={<Icon />}
               label={TOOL_LABELS[tool]}
               active={primaryTool === tool}
+              disabled={disabled}
+              title={disabled ? 'Needs the MPR + 3D layout' : undefined}
               onClick={() => handleToolSelect(tool)}
             />
           );
