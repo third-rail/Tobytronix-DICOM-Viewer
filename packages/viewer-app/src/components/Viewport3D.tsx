@@ -269,7 +269,7 @@ export default function Viewport3D({ slotId, seriesInstanceUID, active, onActiva
         </div>
         <div className="overlay-corner top-right">
           <div>3D VOLUME</div>
-          <button type="button" className="viewport-reset-button" onClick={handleResetView} aria-label="Reset view">
+          <button type="button" className="viewport-reset-button" onClick={handleResetView} aria-label="Reset view" title="Reset view">
             <IconResetView />
           </button>
         </div>
