@@ -68,6 +68,11 @@ export default function ViewportMPR({ slotId, seriesInstanceUID, kind, active, o
     const viewport = viewportRef.current;
     if (!viewport || !found) return;
     viewport.resetCamera();
+    // resetCamera() already restores the plane's default tilt (its resetRotation option defaults
+    // to true), but it only ever initializes slab thickness on an actor that has none yet -- once
+    // Crosshairs' square handles have set one, resetCamera() leaves it alone. Reset this
+    // explicitly too, so this button actually undoes everything Crosshairs can change on a plane.
+    viewport.resetSlabThickness();
     viewport.setProperties({ voiRange: originalVoiRangeRef.current, invert: false });
     const delta = originalSliceIndexRef.current - viewport.getCurrentImageIdIndex();
     if (delta !== 0) viewport.scroll(delta);
