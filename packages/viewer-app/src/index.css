@@ -148,6 +148,17 @@ input {
   flex-direction: column;
 }
 
+.version-label {
+  position: fixed;
+  right: 6px;
+  bottom: 4px;
+  font-size: 10px;
+  color: rgba(216, 230, 255, 0.45);
+  pointer-events: none;
+  user-select: none;
+  z-index: 1;
+}
+
 .toolbar {
   display: flex;
   align-items: stretch;

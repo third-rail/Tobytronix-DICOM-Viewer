@@ -14,6 +14,7 @@ import LeftPanel from './LeftPanel';
 import RightPanel from './RightPanel';
 import ViewportGrid from './ViewportGrid';
 import PopoutView from './PopoutView';
+import VersionLabel from './VersionLabel';
 
 export default function App() {
   const studies = useViewerStore((s) => s.studies);
@@ -53,7 +54,12 @@ export default function App() {
   }
 
   if (studies.length === 0) {
-    return <EmptyState />;
+    return (
+      <>
+        <EmptyState />
+        <VersionLabel />
+      </>
+    );
   }
 
   return (
@@ -64,6 +70,7 @@ export default function App() {
         <ViewportGrid />
         {rightPanelOpen && <RightPanel />}
       </div>
+      <VersionLabel />
     </div>
   );
 }
