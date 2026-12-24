@@ -1,5 +1,29 @@
+import { execSync } from 'node:child_process'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
+
+// Runs once, at build/dev-server start, not in the browser -- so this always reflects the
+// commit actually being built, for both the live site and a local build, letting Toby tell a
+// stale build apart from a current one just by looking at the running app.
+function run(command: string): string | null {
+  try {
+    return execSync(command, { encoding: 'utf-8' }).trim()
+  } catch {
+    return null
+  }
+}
+
+function computeVersionLabel(): string {
+  const commit = run('git rev-parse --short HEAD') ?? 'unknown'
+  const date = run('git log -1 --format=%cd --date=short') ?? new Date().toISOString().slice(0, 10)
+  // This repo merges pull requests with GitHub's default (non-squash) merge commit, whose subject
+  // is always exactly "Merge pull request #N from ...". The most recent one reachable from the
+  // commit being built is that commit's own latest merged PR. The pattern is single-quoted so the
+  // shell `run()` passes it through doesn't treat `#` as a comment marker.
+  const mergeSubject = run("git log -1 --grep='^Merge pull request #' --format=%s")
+  const prNumber = mergeSubject?.match(/^Merge pull request #(\d+)/)?.[1]
+  return prNumber ? `PR #${prNumber} · ${commit} · ${date}` : `${commit} · ${date}`
+}
 
 // Cornerstone3D's DICOM codec workers (openjpeg/openjph/charls) need SharedArrayBuffer, which
 // only exists in a cross-origin-isolated page — hence the COOP/COEP headers on both dev and preview.
@@ -22,4 +46,7 @@ export default defineConfig({
   base: './',
   server: { headers: crossOriginIsolationHeaders },
   preview: { headers: crossOriginIsolationHeaders },
+  define: {
+    __APP_VERSION_LABEL__: JSON.stringify(computeVersionLabel()),
+  },
 })

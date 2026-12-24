@@ -28,6 +28,7 @@ import {
   IconWindowLevel,
   IconZoom,
 } from './icons';
+import VersionLabel from './VersionLabel';
 
 /** Slot kinds that are plain VOI-windowed views (window/level presets and invert both apply here) -- the 3D volume-render viewport uses a different, non-VOI rendering model instead. */
 const VOI_CAPABLE_KINDS: ViewportKind[] = ['stack', 'mpr-axial', 'mpr-sagittal', 'mpr-coronal'];
@@ -246,6 +247,7 @@ export default function Toolbar() {
           title="Toggle the measurements panel"
         />
       </div>
+      <VersionLabel />
     </div>
   );
 }

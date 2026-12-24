@@ -53,11 +53,17 @@ export interface ViewportSlot {
   seriesInstanceUID?: string;
 }
 
-/** What's remembered per series so re-selecting it (into any slot) restores where you left off, instead of resetting to the image's native defaults every time. */
+/** What's remembered per series so re-selecting it (into any slot) restores where you left off,
+ * instead of resetting to the image's native defaults every time. Window/level is a property of
+ * the series' own pixel data, so it's shared across every plane that shows it (the 2D stack, and
+ * each MPR reformat) -- but a slice index is specific to one plane's own axis: axial, sagittal and
+ * coronal reformats of the same volume each have an unrelated slice count (e.g. 28 vs. 512 vs.
+ * 512), so one plane's index must never be read back as another's, and each is kept under its own
+ * key. */
 export interface SeriesViewMemory {
   voiRange?: { lower: number; upper: number };
-  /** 0-based slice/frame index. */
-  sliceIndex?: number;
+  /** 0-based slice/frame index, keyed by the plane that remembered it. */
+  sliceIndexByPlane: Partial<Record<ViewportKind, number>>;
 }
 
 export type LayoutPreset = '1x1' | '1x2' | '2x2' | '2x3' | 'mpr3d';
@@ -144,10 +150,18 @@ interface ViewerState {
 
   setMeasurements: (measurements: Measurement[]) => void;
 
-  /** Merges a patch into a series' remembered view (window/level, slice) -- called as the user changes either, so re-selecting the series later restores them. */
-  rememberSeriesView: (seriesInstanceUID: string, patch: Partial<SeriesViewMemory>) => void;
-  /** Clears a series' remembered view, e.g. when its pane is reset back to the image's loaded defaults. */
-  forgetSeriesView: (seriesInstanceUID: string) => void;
+  /** Merges a patch into a series' remembered view (window/level, slice) -- called as the user
+   * changes either, so re-selecting the series later restores them. `kind` is the plane doing the
+   * remembering: voiRange is stored shared across all of a series' planes, but sliceIndex is
+   * stored only under that plane's own key. */
+  rememberSeriesView: (
+    seriesInstanceUID: string,
+    kind: ViewportKind,
+    patch: { voiRange?: SeriesViewMemory['voiRange']; sliceIndex?: number },
+  ) => void;
+  /** Clears one plane's remembered slice index, e.g. when that pane is reset back to the image's
+   * loaded defaults -- leaves the shared voiRange and every other plane's remembered slice alone. */
+  forgetSeriesView: (seriesInstanceUID: string, kind: ViewportKind) => void;
 }
 
 export const useViewerStore = create<ViewerState>((set, get) => ({
@@ -263,19 +277,34 @@ export const useViewerStore = create<ViewerState>((set, get) => ({
 
   setMeasurements: (measurements) => set({ measurements }),
 
-  rememberSeriesView: (seriesInstanceUID, patch) =>
-    set((state) => ({
-      seriesViewMemory: {
-        ...state.seriesViewMemory,
-        [seriesInstanceUID]: { ...state.seriesViewMemory[seriesInstanceUID], ...patch },
-      },
-    })),
-
-  forgetSeriesView: (seriesInstanceUID) =>
+  rememberSeriesView: (seriesInstanceUID, kind, patch) =>
     set((state) => {
-      if (!(seriesInstanceUID in state.seriesViewMemory)) return state;
-      const { [seriesInstanceUID]: _removed, ...rest } = state.seriesViewMemory;
-      return { seriesViewMemory: rest };
+      const existing = state.seriesViewMemory[seriesInstanceUID];
+      return {
+        seriesViewMemory: {
+          ...state.seriesViewMemory,
+          [seriesInstanceUID]: {
+            voiRange: patch.voiRange ?? existing?.voiRange,
+            sliceIndexByPlane:
+              patch.sliceIndex === undefined
+                ? (existing?.sliceIndexByPlane ?? {})
+                : { ...existing?.sliceIndexByPlane, [kind]: patch.sliceIndex },
+          },
+        },
+      };
+    }),
+
+  forgetSeriesView: (seriesInstanceUID, kind) =>
+    set((state) => {
+      const existing = state.seriesViewMemory[seriesInstanceUID];
+      if (!existing) return state;
+      const { [kind]: _removed, ...restSlices } = existing.sliceIndexByPlane;
+      return {
+        seriesViewMemory: {
+          ...state.seriesViewMemory,
+          [seriesInstanceUID]: { voiRange: existing.voiRange, sliceIndexByPlane: restSlices },
+        },
+      };
     }),
 }));
 

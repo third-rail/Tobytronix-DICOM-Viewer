@@ -57,7 +57,7 @@ export default function Viewport2D({ slotId, seriesInstanceUID, active, onActiva
     viewport.resetCamera();
     viewport.setProperties({ voiRange: originalVoiRangeRef.current, invert: false });
     viewport.setImageIdIndex(0);
-    useViewerStore.getState().forgetSeriesView(found.series.seriesInstanceUID);
+    useViewerStore.getState().forgetSeriesView(found.series.seriesInstanceUID, 'stack');
     viewport.render();
   }
 
@@ -112,8 +112,9 @@ export default function Viewport2D({ slotId, seriesInstanceUID, active, onActiva
         if (memory?.voiRange) {
           viewport.setProperties({ voiRange: memory.voiRange });
         }
-        if (memory?.sliceIndex !== undefined) {
-          const clamped = Math.min(Math.max(memory.sliceIndex, 0), imageIds.length - 1);
+        const rememberedSliceIndex = memory?.sliceIndexByPlane?.stack;
+        if (rememberedSliceIndex !== undefined) {
+          const clamped = Math.min(Math.max(rememberedSliceIndex, 0), imageIds.length - 1);
           await viewport.setImageIdIndex(clamped);
         }
         viewport.render();
@@ -159,7 +160,7 @@ export default function Viewport2D({ slotId, seriesInstanceUID, active, onActiva
             scaleBar,
           });
 
-          useViewerStore.getState().rememberSeriesView(seriesUID, {
+          useViewerStore.getState().rememberSeriesView(seriesUID, 'stack', {
             voiRange: props.voiRange,
             sliceIndex: vp.getCurrentImageIdIndex(),
           });
@@ -273,7 +274,7 @@ function ViewportOverlay({
         <div>
           Img {overlay.index}/{overlay.count}
         </div>
-        <button type="button" className="viewport-reset-button" onClick={onResetView} aria-label="Reset view">
+        <button type="button" className="viewport-reset-button" onClick={onResetView} aria-label="Reset view" title="Reset view">
           <IconResetView />
         </button>
       </div>

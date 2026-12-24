@@ -71,7 +71,7 @@ export default function ViewportMPR({ slotId, seriesInstanceUID, kind, active, o
     viewport.setProperties({ voiRange: originalVoiRangeRef.current, invert: false });
     const delta = originalSliceIndexRef.current - viewport.getCurrentImageIdIndex();
     if (delta !== 0) viewport.scroll(delta);
-    useViewerStore.getState().forgetSeriesView(found.series.seriesInstanceUID);
+    useViewerStore.getState().forgetSeriesView(found.series.seriesInstanceUID, kind);
     viewport.render();
   }
 
@@ -147,8 +147,9 @@ export default function ViewportMPR({ slotId, seriesInstanceUID, kind, active, o
         if (memory?.voiRange) {
           viewport.setProperties({ voiRange: memory.voiRange });
         }
-        if (memory?.sliceIndex !== undefined) {
-          const delta = memory.sliceIndex - viewport.getCurrentImageIdIndex();
+        const rememberedSliceIndex = memory?.sliceIndexByPlane?.[kind];
+        if (rememberedSliceIndex !== undefined) {
+          const delta = rememberedSliceIndex - viewport.getCurrentImageIdIndex();
           if (delta !== 0) viewport.scroll(delta);
         }
         viewport.render();
@@ -160,7 +161,7 @@ export default function ViewportMPR({ slotId, seriesInstanceUID, kind, active, o
             count: volume.dimensions?.[DIMENSION_INDEX_BY_KIND[kind]] ?? volume.numFrames ?? 0,
           });
           setEdgeLabels(computeEdgeOrientationLabels(viewport.getCamera()));
-          useViewerStore.getState().rememberSeriesView(found.series.seriesInstanceUID, {
+          useViewerStore.getState().rememberSeriesView(found.series.seriesInstanceUID, kind, {
             voiRange: viewport.getProperties()?.voiRange,
             sliceIndex: viewport.getCurrentImageIdIndex(),
           });
@@ -232,7 +233,7 @@ export default function ViewportMPR({ slotId, seriesInstanceUID, kind, active, o
               {sliceInfo.index}/{sliceInfo.count}
             </div>
           )}
-          <button type="button" className="viewport-reset-button" onClick={handleResetView} aria-label="Reset view">
+          <button type="button" className="viewport-reset-button" onClick={handleResetView} aria-label="Reset view" title="Reset view">
             <IconResetView />
           </button>
         </div>
