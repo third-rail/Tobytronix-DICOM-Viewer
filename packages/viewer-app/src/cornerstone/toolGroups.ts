@@ -1,3 +1,4 @@
+import { Enums as csCoreEnums } from '@cornerstonejs/core';
 import * as cornerstoneTools from '@cornerstonejs/tools';
 import { useViewerStore } from '../state/store';
 import type { ViewportKind } from '../state/store';
@@ -42,6 +43,31 @@ function getReferenceLineColorForViewport(viewportId: string): string {
   const slotId = viewportId.replace(/^viewport-/, '');
   const slot = useViewerStore.getState().slots.find((s) => s.id === slotId);
   return (slot && REFERENCE_LINE_COLOR_BY_KIND[slot.kind]) || DEFAULT_REFERENCE_LINE_COLOR;
+}
+
+/** Blend mode Crosshairs switches an MPR pane to once its square handle thickens that plane's
+ * slab beyond the library's own near-zero default (see CrosshairsTool.js's setSlabThickness --
+ * it always uses this same configured mode for any non-minimal thickness, never COMPOSITE).
+ * The library's own default is the brightest-point-through-the-slab look (MIP), which suits CT
+ * bone/angio but floods a thick T1 MRI slab with bright fat/marrow signal and washes out
+ * everything else -- average reads closer to a normal single slice there instead. */
+export function slabThicknessBlendModeForModality(modality: string): csCoreEnums.BlendModes {
+  return modality === 'MR'
+    ? csCoreEnums.BlendModes.AVERAGE_INTENSITY_BLEND
+    : csCoreEnums.BlendModes.MAXIMUM_INTENSITY_BLEND;
+}
+
+/** Call whenever a series loads into the MPR tool group (its three panes always share one
+ * series), so the *next* square-handle drag on any of them uses the modality-correct blend mode.
+ * Needed because the tool group -- and the Crosshairs tool instance's configuration with it --
+ * persists across series changes for the life of the app, so without this a CT series loaded
+ * after an MR one would silently keep rendering thickened slabs as an average rather than falling
+ * back to the library's own MIP default. */
+export function setCrosshairsSlabBlendModeForModality(modality: string) {
+  const toolGroup = ToolGroupManager.getToolGroup(MPR_TOOL_GROUP_ID);
+  toolGroup?.setToolConfiguration('Crosshairs', {
+    slabThicknessBlendMode: slabThicknessBlendModeForModality(modality),
+  });
 }
 
 /** Tools a user can pick from the toolbar and bind to the left mouse button. RectangleROI is
