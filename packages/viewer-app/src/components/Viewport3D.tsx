@@ -9,6 +9,7 @@ import { VOLUME3D_TOOL_GROUP_ID } from '../cornerstone/toolGroups';
 import { getOrCreateBoneLabelmapForVolume, boneLabelmapVolumeIdForVolume, BONE_SEGMENT_INDEX } from '../cornerstone/boneThreshold';
 import { showLabelmapAsSurface, removeSegmentationFromViewport, segmentationIdForVolume, setSegmentColor } from '../cornerstone/segmentation';
 import { useViewerStore, findSeries } from '../state/store';
+import { IconResetView } from './icons';
 
 // Ivory, matching the shaded-surface look the rendering plan is working toward -- CT bone is the
 // one structure/modality combination simple HU thresholding handles (see boneThreshold.ts); MRI
@@ -33,6 +34,14 @@ const RENDER_MODES = [
   { id: 'hybrid', label: 'Hybrid' },
 ] as const;
 type RenderMode = (typeof RENDER_MODES)[number]['id'];
+
+// What a freshly loaded series starts with -- also what the reset button restores, so there's
+// one place that defines "the loaded state" for this pane.
+const DEFAULT_PRESET = 'CT-Bone';
+const DEFAULT_AMBIENT = 0.2;
+const DEFAULT_DIFFUSE = 0.9;
+const DEFAULT_SPECULAR = 0.3;
+const DEFAULT_RENDER_MODE: RenderMode = 'volume';
 
 interface Props {
   slotId: string;
@@ -70,20 +79,35 @@ export default function Viewport3D({ slotId, seriesInstanceUID, active, onActiva
   const studies = useViewerStore((s) => s.studies);
   const found = findSeries(studies, seriesInstanceUID);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
-  const [preset, setPreset] = useState<string>('CT-Bone');
+  const [preset, setPreset] = useState<string>(DEFAULT_PRESET);
   const [slicerOn, setSlicerOn] = useState(false);
   const [lightingOpen, setLightingOpen] = useState(false);
   // Presets ship with fairly flat shading (low ambient/specular). Defaults here add a bit more
   // contrast between lit and shadowed surface than the raw preset alone, closer to how a shaded
   // surface model reads; the sliders let a user back that off per case.
-  const [ambient, setAmbient] = useState(0.2);
-  const [diffuse, setDiffuse] = useState(0.9);
-  const [specular, setSpecular] = useState(0.3);
-  const [renderMode, setRenderMode] = useState<RenderMode>('volume');
+  const [ambient, setAmbient] = useState(DEFAULT_AMBIENT);
+  const [diffuse, setDiffuse] = useState(DEFAULT_DIFFUSE);
+  const [specular, setSpecular] = useState(DEFAULT_SPECULAR);
+  const [renderMode, setRenderMode] = useState<RenderMode>(DEFAULT_RENDER_MODE);
   const [boneSurfaceStatus, setBoneSurfaceStatus] = useState<'idle' | 'building' | 'ready' | 'error'>(
     'idle',
   );
   const isCT = found?.series.modality === 'CT';
+
+  function handleResetView(event: React.MouseEvent) {
+    event.stopPropagation();
+    const renderingEngine = getOrCreateRenderingEngine();
+    const viewport = renderingEngine.getViewport(viewportId) as Types.IVolumeViewport | undefined;
+    viewport?.resetCamera();
+    setPreset(DEFAULT_PRESET);
+    setAmbient(DEFAULT_AMBIENT);
+    setDiffuse(DEFAULT_DIFFUSE);
+    setSpecular(DEFAULT_SPECULAR);
+    setSlicerOn(false);
+    setRenderMode(DEFAULT_RENDER_MODE);
+    setLightingOpen(false);
+    if (viewport) renderingEngine.renderViewport(viewportId);
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -244,6 +268,9 @@ export default function Viewport3D({ slotId, seriesInstanceUID, active, onActiva
         </div>
         <div className="overlay-corner top-right">
           <div>3D VOLUME</div>
+          <button type="button" className="viewport-reset-button" onClick={handleResetView} aria-label="Reset view">
+            <IconResetView />
+          </button>
         </div>
       </div>
       <div className="viewport-3d-controls" onClick={(e) => e.stopPropagation()}>
