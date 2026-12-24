@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { useViewerStore } from '../state/store';
-import type { LayoutPreset } from '../state/store';
+import type { LayoutPreset, ViewportKind } from '../state/store';
 import { ANNOTATION_TOOL_NAMES, setPrimaryTool, STACK_TOOL_GROUP_ID, MPR_TOOL_GROUP_ID } from '../cornerstone/toolGroups';
 import type { PrimaryToolName } from '../cornerstone/toolGroups';
 import { openAndLoad } from '../loaders/openAndIngest';
@@ -8,6 +8,7 @@ import { confirmAndCloseStudies } from '../loaders/closeStudies';
 import { exportActiveViewportAsPdf } from '../export/pdfReport';
 import { exportMeasurementsJson } from '../export/annotationExport';
 import { applyWindowPreset, WINDOW_PRESETS } from '../cornerstone/windowPresets';
+import { toggleInvertForSlot } from '../cornerstone/invert';
 import {
   IconAngle,
   IconArrow,
@@ -16,6 +17,7 @@ import {
   IconEllipseRoi,
   IconExportData,
   IconExportPdf,
+  IconInvert,
   IconLength,
   IconOpenFiles,
   IconOpenFolder,
@@ -26,6 +28,9 @@ import {
   IconWindowLevel,
   IconZoom,
 } from './icons';
+
+/** Slot kinds that are plain VOI-windowed views (window/level presets and invert both apply here) -- the 3D volume-render viewport uses a different, non-VOI rendering model instead. */
+const VOI_CAPABLE_KINDS: ViewportKind[] = ['stack', 'mpr-axial', 'mpr-sagittal', 'mpr-coronal'];
 
 const TOOL_LABELS: Record<PrimaryToolName, string> = {
   WindowLevel: 'Window/Level',
@@ -98,10 +103,11 @@ export default function Toolbar() {
   const measurements = useViewerStore((s) => s.measurements);
   const studies = useViewerStore((s) => s.studies);
 
-  // Window/level presets only make sense on a plain 2D stack — MPR/3D viewports use volume
-  // rendering properties instead, and an empty slot has no image to window.
+  // Window/level presets and invert both apply to any plain VOI-windowed view (2D stack or an
+  // MPR pane) -- the 3D volume-render viewport uses a different rendering model (its own preset
+  // picker in Viewport3D), and an empty slot has no image to window.
   const activeSlotKind = slots.find((s) => s.id === activeSlotId)?.kind;
-  const canApplyWindowPreset = activeSlotKind === 'stack';
+  const canApplyVoiControls = !!activeSlotKind && VOI_CAPABLE_KINDS.includes(activeSlotKind);
 
   function handleToolSelect(tool: PrimaryToolName) {
     setPrimaryToolInStore(tool);
@@ -143,8 +149,8 @@ export default function Toolbar() {
           Window
           <select
             value=""
-            disabled={!canApplyWindowPreset}
-            title={canApplyWindowPreset ? 'Apply a window/level preset' : 'Select a 2D image to enable presets'}
+            disabled={!canApplyVoiControls}
+            title={canApplyVoiControls ? 'Apply a window/level preset' : 'Select a 2D or MPR pane to enable presets'}
             onChange={(e) => {
               const preset = WINDOW_PRESETS.find((p) => p.id === e.target.value);
               if (preset && activeSlotId) applyWindowPreset(activeSlotId, preset);
@@ -161,6 +167,13 @@ export default function Toolbar() {
             ))}
           </select>
         </label>
+        <ToolButton
+          icon={<IconInvert />}
+          label="Invert"
+          disabled={!canApplyVoiControls}
+          onClick={() => activeSlotId && toggleInvertForSlot(activeSlotId)}
+          title={canApplyVoiControls ? 'Toggle negative (inverted grayscale)' : 'Select a 2D or MPR pane to invert'}
+        />
       </div>
 
       <div className="toolbar-group toolbar-group-layout" role="group" aria-label="Layout">
