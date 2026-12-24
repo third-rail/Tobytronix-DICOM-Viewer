@@ -32,6 +32,18 @@ const LABEL_BY_KIND: Record<Props['kind'], string> = {
   'mpr-coronal': 'CORONAL',
 };
 
+// Cornerstone3D volume dimensions are [columns, rows, slices] in IJK order, where I/columns runs
+// along the row direction cosines (left-right for an axial acquisition), J/rows along the column
+// direction cosines (anterior-posterior), and K/slices along the stacking normal
+// (superior-inferior). So each reformatted plane's own slice count is a different dimension --
+// using volume.numFrames (really just dimensions[2], the axial count) for every plane is wrong,
+// and is why sagittal/coronal showed a slice index far larger than their displayed "total".
+const DIMENSION_INDEX_BY_KIND: Record<Props['kind'], 0 | 1 | 2> = {
+  'mpr-sagittal': 0,
+  'mpr-coronal': 1,
+  'mpr-axial': 2,
+};
+
 export default function ViewportMPR({ slotId, seriesInstanceUID, kind, active, onActivate }: Props) {
   const elementRef = useRef<HTMLDivElement>(null);
   const viewportId = `viewport-${slotId}`;
@@ -104,7 +116,7 @@ export default function ViewportMPR({ slotId, seriesInstanceUID, kind, active, o
         const updateSlice = () => {
           setSliceInfo({
             index: viewport.getCurrentImageIdIndex() + 1,
-            count: volume.numFrames ?? volume.dimensions?.[2] ?? 0,
+            count: volume.dimensions?.[DIMENSION_INDEX_BY_KIND[kind]] ?? volume.numFrames ?? 0,
           });
           setEdgeLabels(computeEdgeOrientationLabels(viewport.getCamera()));
         };
