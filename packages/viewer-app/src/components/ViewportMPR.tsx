@@ -7,6 +7,7 @@ import { getOrCreateVolumeForSeries, volumeIdForSeries } from '../cornerstone/vo
 import { MPR_TOOL_GROUP_ID } from '../cornerstone/toolGroups';
 import { registerViewportControls } from '../cornerstone/activeViewportControls';
 import { computeEdgeOrientationLabels, type EdgeOrientationLabels } from '../cornerstone/orientationLabels';
+import { getPixelValueAtCanvasPos } from '../cornerstone/pixelValueReadout';
 import { useViewerStore, findSeries } from '../state/store';
 import type { ViewportKind } from '../state/store';
 import { IconResetView } from './icons';
@@ -53,14 +54,37 @@ export default function ViewportMPR({ slotId, seriesInstanceUID, kind, active, o
   const [sliceInfo, setSliceInfo] = useState({ index: 0, count: 0 });
   const [edgeLabels, setEdgeLabels] = useState<EdgeOrientationLabels | null>(null);
   const [volumeProgress, setVolumeProgress] = useState<number | null>(null);
+  const [pixelReadout, setPixelReadout] = useState<number | null>(null);
   const viewportRef = useRef<Types.IVolumeViewport | null>(null);
+  // The volume's own native window/level and slice, captured once right after the volume is
+  // assigned and before any remembered view is applied -- what "reset" restores.
+  const originalVoiRangeRef = useRef<{ lower: number; upper: number } | undefined>(undefined);
+  const originalSliceIndexRef = useRef(0);
 
   function handleResetView(event: React.MouseEvent) {
     event.stopPropagation();
     const viewport = viewportRef.current;
-    if (!viewport) return;
+    if (!viewport || !found) return;
     viewport.resetCamera();
+    viewport.setProperties({ voiRange: originalVoiRangeRef.current, invert: false });
+    const delta = originalSliceIndexRef.current - viewport.getCurrentImageIdIndex();
+    if (delta !== 0) viewport.scroll(delta);
+    useViewerStore.getState().forgetSeriesView(found.series.seriesInstanceUID);
     viewport.render();
+  }
+
+  function handlePointerMove(event: React.MouseEvent<HTMLDivElement>) {
+    const viewport = viewportRef.current;
+    const element = elementRef.current;
+    if (!viewport || !element) return;
+    const rect = element.getBoundingClientRect();
+    const canvasPos: Types.Point2 = [event.clientX - rect.left, event.clientY - rect.top];
+    const readout = getPixelValueAtCanvasPos(viewport, canvasPos);
+    setPixelReadout(readout ? readout.value : null);
+  }
+
+  function handlePointerLeave() {
+    setPixelReadout(null);
   }
 
   useEffect(() => {
@@ -112,6 +136,21 @@ export default function ViewportMPR({ slotId, seriesInstanceUID, kind, active, o
 
         const viewport = renderingEngine.getViewport(viewportId) as Types.IVolumeViewport;
         viewportRef.current = viewport;
+
+        const nativeVoiRange = viewport.getProperties()?.voiRange;
+        originalVoiRangeRef.current = nativeVoiRange;
+        originalSliceIndexRef.current = viewport.getCurrentImageIdIndex();
+
+        const memory = useViewerStore.getState().seriesViewMemory[found.series.seriesInstanceUID];
+        if (memory?.voiRange) {
+          viewport.setProperties({ voiRange: memory.voiRange });
+        }
+        if (memory?.sliceIndex !== undefined) {
+          const delta = memory.sliceIndex - viewport.getCurrentImageIdIndex();
+          if (delta !== 0) viewport.scroll(delta);
+        }
+        viewport.render();
+
         const unregisterControls = registerViewportControls(slotId, { scroll: (delta) => viewport.scroll(delta) });
         const updateSlice = () => {
           setSliceInfo({
@@ -119,16 +158,22 @@ export default function ViewportMPR({ slotId, seriesInstanceUID, kind, active, o
             count: volume.dimensions?.[DIMENSION_INDEX_BY_KIND[kind]] ?? volume.numFrames ?? 0,
           });
           setEdgeLabels(computeEdgeOrientationLabels(viewport.getCamera()));
+          useViewerStore.getState().rememberSeriesView(found.series.seriesInstanceUID, {
+            voiRange: viewport.getProperties()?.voiRange,
+            sliceIndex: viewport.getCurrentImageIdIndex(),
+          });
         };
         updateSlice();
         element.addEventListener(Enums.Events.VOLUME_NEW_IMAGE, updateSlice);
         element.addEventListener(Enums.Events.CAMERA_MODIFIED, updateSlice);
+        element.addEventListener(Enums.Events.VOI_MODIFIED, updateSlice);
 
         setStatus('ready');
 
         return () => {
           element.removeEventListener(Enums.Events.VOLUME_NEW_IMAGE, updateSlice);
           element.removeEventListener(Enums.Events.CAMERA_MODIFIED, updateSlice);
+          element.removeEventListener(Enums.Events.VOI_MODIFIED, updateSlice);
           unregisterControls();
         };
       } catch (err) {
@@ -161,7 +206,12 @@ export default function ViewportMPR({ slotId, seriesInstanceUID, kind, active, o
   }
 
   return (
-    <div className={`viewport-pane ${active ? 'active' : ''}`} onClick={onActivate}>
+    <div
+      className={`viewport-pane ${active ? 'active' : ''}`}
+      onClick={onActivate}
+      onMouseMove={handlePointerMove}
+      onMouseLeave={handlePointerLeave}
+    >
       <div ref={elementRef} className="viewport-canvas-host" />
       <div className="viewport-overlay">
         <div className="overlay-corner top-left">
@@ -188,6 +238,11 @@ export default function ViewportMPR({ slotId, seriesInstanceUID, kind, active, o
             <div className="orientation-label orientation-left">{edgeLabels.left}</div>
             <div className="orientation-label orientation-right">{edgeLabels.right}</div>
           </>
+        )}
+        {pixelReadout !== null && (
+          <div className="overlay-corner bottom-left">
+            <div>Value {Math.round(pixelReadout)}</div>
+          </div>
         )}
       </div>
       {status === 'ready' && (
