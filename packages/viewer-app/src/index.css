@@ -775,8 +775,16 @@ body.resizing-panel {
   pointer-events: auto;
 }
 
-.slice-play-button {
+.slice-play-button,
+.slice-link-button {
   padding: 2px 6px;
+}
+
+.slice-fps-input {
+  width: 34px;
+  padding: 1px 2px;
+  font-size: 11px;
+  text-align: center;
 }
 
 .slice-scrubber {

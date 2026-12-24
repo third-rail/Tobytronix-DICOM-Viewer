@@ -171,6 +171,15 @@ export function IconResetView() {
   );
 }
 
+export function IconLink() {
+  return (
+    <svg {...base}>
+      <path d="M10 14a4 4 0 0 0 5.66 0l2.83-2.83a4 4 0 0 0-5.66-5.66l-1 1" />
+      <path d="M14 10a4 4 0 0 0-5.66 0l-2.83 2.83a4 4 0 0 0 5.66 5.66l1-1" />
+    </svg>
+  );
+}
+
 export function IconInvert() {
   return (
     <svg {...base}>
