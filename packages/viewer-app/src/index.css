@@ -24,6 +24,9 @@
   --group-tools-bg: #132025;
   --group-tools-border: #24404180;
   --group-tools-stripe: #4db6ac;
+  --group-measure-bg: #241418;
+  --group-measure-border: #4a1f28;
+  --group-measure-stripe: #ff8fa3;
   --group-window-bg: #171426;
   --group-window-border: #352a52;
   --group-window-stripe: #b28dfc;
@@ -183,6 +186,12 @@ input {
   border-top-color: var(--group-tools-stripe);
 }
 
+.toolbar-group-measure {
+  background: var(--group-measure-bg);
+  border-color: var(--group-measure-border);
+  border-top-color: var(--group-measure-stripe);
+}
+
 .toolbar-group-window {
   background: var(--group-window-bg);
   border-color: var(--group-window-border);
@@ -267,9 +276,10 @@ input {
   background: var(--accent-dim);
 }
 
-/* Measurement tools are the group the eye should land on first, so their active state carries the
-   full accent while file/export actions stay recessive. */
-.toolbar-group-tools .tool-button.toggle-on {
+/* The viewing and measurement tool groups are where the eye should land first, so their active
+   state carries the full accent while file/export actions stay recessive. */
+.toolbar-group-tools .tool-button.toggle-on,
+.toolbar-group-measure .tool-button.toggle-on {
   color: var(--accent-glow);
 }
 
@@ -280,6 +290,24 @@ input {
   color: var(--text-dim);
   font-size: 11px;
   white-space: nowrap;
+}
+
+/* A short, non-interactive caption at the front of a toolbar group, so a group's purpose (e.g.
+   "View" vs "Measure") reads at a glance instead of only through each button's own tooltip. */
+.toolbar-group-label {
+  display: flex;
+  align-items: center;
+  padding: 0 8px;
+  color: var(--text-dim);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  border-left: 1px solid var(--border);
+}
+
+.toolbar-group-label:first-child {
+  border-left: 0;
 }
 
 .app-body {
