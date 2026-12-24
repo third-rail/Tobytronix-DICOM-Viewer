@@ -57,7 +57,7 @@ export default function App() {
     return (
       <>
         <EmptyState />
-        <VersionLabel />
+        <VersionLabel floating />
       </>
     );
   }
@@ -70,7 +70,6 @@ export default function App() {
         <ViewportGrid />
         {rightPanelOpen && <RightPanel />}
       </div>
-      <VersionLabel />
     </div>
   );
 }

@@ -149,13 +149,20 @@ input {
 }
 
 .version-label {
-  position: fixed;
-  right: 6px;
-  bottom: 4px;
+  align-self: center;
+  margin: 0 8px;
   font-size: 10px;
   color: rgba(216, 230, 255, 0.45);
   pointer-events: none;
   user-select: none;
+  white-space: nowrap;
+}
+
+/* Only on the empty-state screen, which has no toolbar for the label to sit in. */
+.version-label-floating {
+  position: fixed;
+  right: 6px;
+  bottom: 4px;
   z-index: 1;
 }
 
