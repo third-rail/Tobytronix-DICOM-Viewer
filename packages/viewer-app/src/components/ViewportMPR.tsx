@@ -4,7 +4,7 @@ import * as cornerstoneTools from '@cornerstonejs/tools';
 import { ensureCornerstoneInitialized } from '../cornerstone/init';
 import { getOrCreateRenderingEngine } from '../cornerstone/renderingEngine';
 import { getOrCreateVolumeForSeries, volumeIdForSeries } from '../cornerstone/volumes';
-import { MPR_TOOL_GROUP_ID } from '../cornerstone/toolGroups';
+import { MPR_TOOL_GROUP_ID, setCrosshairsSlabBlendModeForModality } from '../cornerstone/toolGroups';
 import { registerViewportControls } from '../cornerstone/activeViewportControls';
 import { computeEdgeOrientationLabels, type EdgeOrientationLabels } from '../cornerstone/orientationLabels';
 import { getPixelValueAtCanvasPos } from '../cornerstone/pixelValueReadout';
@@ -59,6 +59,17 @@ function scrollNative(viewport: Types.IVolumeViewport, delta: number) {
   csUtils.scroll(viewport as unknown as Types.IViewport, { delta });
 }
 
+// Below this, a plane's slab is the library's own near-zero default (0.05mm, practically a single
+// slice) rather than anything a user actually dragged the Crosshairs square handle to -- not worth
+// labeling or treating the pixel readout any differently for.
+const SLAB_ACTIVE_THRESHOLD_MM = 0.5;
+
+const BLEND_MODE_LABEL: Partial<Record<Enums.BlendModes, string>> = {
+  [Enums.BlendModes.MAXIMUM_INTENSITY_BLEND]: 'MIP',
+  [Enums.BlendModes.AVERAGE_INTENSITY_BLEND]: 'AVG',
+  [Enums.BlendModes.MINIMUM_INTENSITY_BLEND]: 'MinIP',
+};
+
 export default function ViewportMPR({ slotId, seriesInstanceUID, kind, active, onActivate }: Props) {
   const elementRef = useRef<HTMLDivElement>(null);
   const viewportId = `viewport-${slotId}`;
@@ -71,6 +82,9 @@ export default function ViewportMPR({ slotId, seriesInstanceUID, kind, active, o
   const [edgeLabels, setEdgeLabels] = useState<EdgeOrientationLabels | null>(null);
   const [volumeProgress, setVolumeProgress] = useState<number | null>(null);
   const [pixelReadout, setPixelReadout] = useState<number | null>(null);
+  // Set only once this plane's own slab is thickened past SLAB_ACTIVE_THRESHOLD_MM (via a
+  // Crosshairs square handle) -- null the rest of the time, same as pixelReadout's own convention.
+  const [slabInfo, setSlabInfo] = useState<{ label: string; thicknessMm: number } | null>(null);
   const viewportRef = useRef<Types.IVolumeViewport | null>(null);
   // The volume's own native window/level and slice, captured once right after the volume is
   // assigned and before any remembered view is applied -- what "reset" restores.
@@ -87,6 +101,11 @@ export default function ViewportMPR({ slotId, seriesInstanceUID, kind, active, o
     // Crosshairs' square handles have set one, resetCamera() leaves it alone. Reset this
     // explicitly too, so this button actually undoes everything Crosshairs can change on a plane.
     viewport.resetSlabThickness();
+    // resetSlabThickness() above only resets the thickness value -- it never touches blend mode,
+    // so without this a pane thickened on this MR series (now AVERAGE) would stay on AVERAGE after
+    // reset even though its thickness is back to the library's near-invisible default, which
+    // CrosshairsTool itself always pairs with COMPOSITE, not AVERAGE or MIP.
+    viewport.setBlendMode(Enums.BlendModes.COMPOSITE);
     viewport.setProperties({ voiRange: originalVoiRangeRef.current, invert: false });
     const delta = originalSliceIndexRef.current - viewport.getSliceIndex();
     if (delta !== 0) scrollNative(viewport, delta);
@@ -149,6 +168,10 @@ export default function ViewportMPR({ slotId, seriesInstanceUID, kind, active, o
         if (toolGroup && !toolGroup.getViewportIds().includes(viewportId)) {
           toolGroup.addViewport(viewportId, renderingEngine.id);
         }
+        // All three MPR panes always share one series, so every one of them setting this on every
+        // load is redundant but harmless -- it just needs to happen for *some* pane before the
+        // next square-handle drag, and before that drag is the earliest any of them can know it.
+        setCrosshairsSlabBlendModeForModality(found.series.modality);
 
         await setVolumesForViewports(renderingEngine, [{ volumeId: volumeIdForSeries(found.series.seriesInstanceUID) }], [
           viewportId,
@@ -187,6 +210,14 @@ export default function ViewportMPR({ slotId, seriesInstanceUID, kind, active, o
             sliceIndex: viewport.getSliceIndex(),
           });
           setSlotInverted(slotId, viewport.getProperties()?.invert ?? false);
+
+          const thicknessMm = viewport.getSlabThickness();
+          if (thicknessMm > SLAB_ACTIVE_THRESHOLD_MM) {
+            const blendMode = viewport.getBlendMode();
+            setSlabInfo({ label: BLEND_MODE_LABEL[blendMode] ?? 'Blend', thicknessMm });
+          } else {
+            setSlabInfo(null);
+          }
         };
         updateSlice();
         element.addEventListener(Enums.Events.VOLUME_NEW_IMAGE, updateSlice);
@@ -268,7 +299,17 @@ export default function ViewportMPR({ slotId, seriesInstanceUID, kind, active, o
         )}
         {pixelReadout !== null && (
           <div className="overlay-corner bottom-left">
-            <div>Value {Math.round(pixelReadout)}</div>
+            <div>
+              Value {Math.round(pixelReadout)}
+              {slabInfo && <span className="slab-readout-caveat"> (center slice)</span>}
+            </div>
+          </div>
+        )}
+        {slabInfo && (
+          <div className="overlay-corner bottom-right">
+            <div>
+              {slabInfo.label} {slabInfo.thicknessMm.toFixed(1)} mm
+            </div>
           </div>
         )}
       </div>
