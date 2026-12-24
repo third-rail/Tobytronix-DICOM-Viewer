@@ -45,6 +45,13 @@ export interface ViewportSlot {
   seriesInstanceUID?: string;
 }
 
+/** What's remembered per series so re-selecting it (into any slot) restores where you left off, instead of resetting to the image's native defaults every time. */
+export interface SeriesViewMemory {
+  voiRange?: { lower: number; upper: number };
+  /** 0-based slice/frame index. */
+  sliceIndex?: number;
+}
+
 export type LayoutPreset = '1x1' | '1x2' | '2x2' | '2x3' | 'mpr3d';
 
 const LAYOUT_SLOT_COUNTS: Record<LayoutPreset, number> = {
@@ -85,6 +92,8 @@ interface ViewerState {
 
   measurements: Measurement[];
 
+  seriesViewMemory: Record<string, SeriesViewMemory>;
+
   setLoading: (loading: boolean) => void;
   setLoadError: (error: string | null) => void;
   addStudies: (studies: DicomStudy[]) => void;
@@ -104,6 +113,11 @@ interface ViewerState {
   setRightPanelWidth: (width: number) => void;
 
   setMeasurements: (measurements: Measurement[]) => void;
+
+  /** Merges a patch into a series' remembered view (window/level, slice) -- called as the user changes either, so re-selecting the series later restores them. */
+  rememberSeriesView: (seriesInstanceUID: string, patch: Partial<SeriesViewMemory>) => void;
+  /** Clears a series' remembered view, e.g. when its pane is reset back to the image's loaded defaults. */
+  forgetSeriesView: (seriesInstanceUID: string) => void;
 }
 
 export const useViewerStore = create<ViewerState>((set, get) => ({
@@ -122,6 +136,8 @@ export const useViewerStore = create<ViewerState>((set, get) => ({
   rightPanelWidth: loadStoredPanelWidths().right,
 
   measurements: [],
+
+  seriesViewMemory: {},
 
   setLoading: (loading) => set({ isLoading: loading }),
   setLoadError: (error) => set({ loadError: error }),
@@ -145,6 +161,7 @@ export const useViewerStore = create<ViewerState>((set, get) => ({
       loadError: null,
       isLoading: false,
       measurements: [],
+      seriesViewMemory: {},
       slots: buildSlotsForLayout(state.layout),
       activeSlotId: 'slot-0',
     })),
@@ -192,6 +209,21 @@ export const useViewerStore = create<ViewerState>((set, get) => ({
     }),
 
   setMeasurements: (measurements) => set({ measurements }),
+
+  rememberSeriesView: (seriesInstanceUID, patch) =>
+    set((state) => ({
+      seriesViewMemory: {
+        ...state.seriesViewMemory,
+        [seriesInstanceUID]: { ...state.seriesViewMemory[seriesInstanceUID], ...patch },
+      },
+    })),
+
+  forgetSeriesView: (seriesInstanceUID) =>
+    set((state) => {
+      if (!(seriesInstanceUID in state.seriesViewMemory)) return state;
+      const { [seriesInstanceUID]: _removed, ...rest } = state.seriesViewMemory;
+      return { seriesViewMemory: rest };
+    }),
 }));
 
 export function findSeries(studies: DicomStudy[], seriesInstanceUID: string) {

@@ -6,6 +6,7 @@ import { getOrCreateRenderingEngine } from '../cornerstone/renderingEngine';
 import { STACK_TOOL_GROUP_ID } from '../cornerstone/toolGroups';
 import { registerViewportControls } from '../cornerstone/activeViewportControls';
 import { canvasPixelsPerMm, computeScaleBar, type ScaleBarResult } from '../cornerstone/scaleBar';
+import { getPixelValueAtCanvasPos } from '../cornerstone/pixelValueReadout';
 import { useViewerStore, findSeries } from '../state/store';
 import type { DicomSeries, DicomStudy } from '../types/dicom';
 import CineControls from './CineControls';
@@ -41,14 +42,35 @@ export default function Viewport2D({ slotId, seriesInstanceUID, active, onActiva
   }>({ index: 0, count: 0, wc: 0, ww: 0, zoom: 100, scaleBar: null });
   const [isCinePlaying, setCinePlaying] = useState(false);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [pixelReadout, setPixelReadout] = useState<number | null>(null);
   const viewportRef = useRef<Types.IStackViewport | null>(null);
+  // The image's own native window/level, captured once right after it loads and before any
+  // remembered view is applied -- what "reset" restores, as distinct from the last-used view.
+  const originalVoiRangeRef = useRef<{ lower: number; upper: number } | undefined>(undefined);
 
   function handleResetView(event: React.MouseEvent) {
     event.stopPropagation();
     const viewport = viewportRef.current;
-    if (!viewport) return;
+    if (!viewport || !found) return;
     viewport.resetCamera();
+    viewport.setProperties({ voiRange: originalVoiRangeRef.current, invert: false });
+    viewport.setImageIdIndex(0);
+    useViewerStore.getState().forgetSeriesView(found.series.seriesInstanceUID);
     viewport.render();
+  }
+
+  function handlePointerMove(event: React.MouseEvent<HTMLDivElement>) {
+    const viewport = viewportRef.current;
+    const element = elementRef.current;
+    if (!viewport || !element) return;
+    const rect = element.getBoundingClientRect();
+    const canvasPos: Types.Point2 = [event.clientX - rect.left, event.clientY - rect.top];
+    const readout = getPixelValueAtCanvasPos(viewport, canvasPos);
+    setPixelReadout(readout ? readout.value : null);
+  }
+
+  function handlePointerLeave() {
+    setPixelReadout(null);
   }
 
   useEffect(() => {
@@ -59,6 +81,7 @@ export default function Viewport2D({ slotId, seriesInstanceUID, active, onActiva
       setStatus('loading');
       await ensureCornerstoneInitialized();
       if (cancelled || !elementRef.current || !found) return;
+      const seriesUID = found.series.seriesInstanceUID;
 
       try {
         const renderingEngine = getOrCreateRenderingEngine();
@@ -77,6 +100,20 @@ export default function Viewport2D({ slotId, seriesInstanceUID, active, onActiva
         const imageIds = found.series.instances.map((i) => i.imageId);
         await withTimeout(viewport.setStack(imageIds, 0), 30000, 'Decoding the first image timed out');
         if (cancelled) return;
+
+        // Capture the image's native VOI before applying any remembered view, so "reset" has
+        // something to restore to that isn't just the last-used window/level.
+        const nativeVoiRange = viewport.getProperties().voiRange;
+        originalVoiRangeRef.current = nativeVoiRange;
+
+        const memory = useViewerStore.getState().seriesViewMemory[seriesUID];
+        if (memory?.voiRange) {
+          viewport.setProperties({ voiRange: memory.voiRange });
+        }
+        if (memory?.sliceIndex !== undefined) {
+          const clamped = Math.min(Math.max(memory.sliceIndex, 0), imageIds.length - 1);
+          await viewport.setImageIdIndex(clamped);
+        }
         viewport.render();
 
         const toolGroup = cornerstoneTools.ToolGroupManager.getToolGroup(STACK_TOOL_GROUP_ID);
@@ -119,6 +156,11 @@ export default function Viewport2D({ slotId, seriesInstanceUID, active, onActiva
             zoom,
             scaleBar,
           });
+
+          useViewerStore.getState().rememberSeriesView(seriesUID, {
+            voiRange: props.voiRange,
+            sliceIndex: vp.getCurrentImageIdIndex(),
+          });
         }
 
         const onImageChanged = () => updateOverlay(viewport);
@@ -157,9 +199,20 @@ export default function Viewport2D({ slotId, seriesInstanceUID, active, onActiva
   }
 
   return (
-    <div className={`viewport-pane ${active ? 'active' : ''}`} onClick={onActivate}>
+    <div
+      className={`viewport-pane ${active ? 'active' : ''}`}
+      onClick={onActivate}
+      onMouseMove={handlePointerMove}
+      onMouseLeave={handlePointerLeave}
+    >
       <div ref={elementRef} className="viewport-canvas-host" />
-      <ViewportOverlay study={found.study} series={found.series} overlay={overlay} onResetView={handleResetView} />
+      <ViewportOverlay
+        study={found.study}
+        series={found.series}
+        overlay={overlay}
+        pixelReadout={pixelReadout}
+        onResetView={handleResetView}
+      />
       {status === 'loading' && <div className="viewport-status">Loading image…</div>}
       {status === 'error' && <div className="viewport-status error">Could not decode this image</div>}
       {found.series.isMultiframeCine ? (
@@ -186,11 +239,13 @@ function ViewportOverlay({
   study,
   series,
   overlay,
+  pixelReadout,
   onResetView,
 }: {
   study: DicomStudy;
   series: DicomSeries;
   overlay: { index: number; count: number; wc: number; ww: number; zoom: number; scaleBar: ScaleBarResult | null };
+  pixelReadout: number | null;
   onResetView: (event: React.MouseEvent) => void;
 }) {
   return (
@@ -217,6 +272,7 @@ function ViewportOverlay({
           WL {overlay.wc} / {overlay.ww}
         </div>
         <div>Zoom {overlay.zoom}%</div>
+        {pixelReadout !== null && <div>Value {Math.round(pixelReadout)}</div>}
       </div>
       {overlay.scaleBar && (
         <div className="overlay-corner bottom-right">
