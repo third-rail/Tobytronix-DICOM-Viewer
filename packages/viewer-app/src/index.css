@@ -723,6 +723,23 @@ body.resizing-panel {
   width: 48px;
 }
 
+.cine-controls .cine-seek {
+  width: 110px;
+  accent-color: var(--accent);
+}
+
+.slice-scrubber {
+  position: absolute;
+  bottom: 6px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 60%;
+  min-width: 140px;
+  max-width: 260px;
+  pointer-events: auto;
+  accent-color: var(--accent);
+}
+
 .viewport-reset-button {
   pointer-events: auto;
   display: flex;
