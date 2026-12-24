@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { useRef } from 'react';
 import { useViewerStore, findSeries } from '../state/store';
 import type { LayoutPreset, ViewportKind } from '../state/store';
-import { ANNOTATION_TOOL_NAMES, setPrimaryTool, STACK_TOOL_GROUP_ID, MPR_TOOL_GROUP_ID } from '../cornerstone/toolGroups';
+import { setPrimaryTool, STACK_TOOL_GROUP_ID, MPR_TOOL_GROUP_ID } from '../cornerstone/toolGroups';
 import type { PrimaryToolName } from '../cornerstone/toolGroups';
 import { openAndLoad } from '../loaders/openAndIngest';
 import { confirmAndCloseStudies } from '../loaders/closeStudies';
@@ -25,7 +25,6 @@ import {
   IconPan,
   IconPanelLeft,
   IconPanelRight,
-  IconRectangleRoi,
   IconWindowLevel,
   IconZoom,
 } from './icons';
@@ -40,11 +39,30 @@ const TOOL_LABELS: Record<PrimaryToolName, string> = {
   Zoom: 'Zoom',
   Length: 'Length',
   Angle: 'Angle',
-  RectangleROI: 'Rectangle',
   EllipticalROI: 'Ellipse',
   ArrowAnnotate: 'Arrow',
   Crosshairs: 'Crosshairs',
 };
+
+/** Short usage hints shown as each tool button's tooltip, so a reader can tell what a tool does
+    and how to use it without opening a help doc. */
+const TOOL_TOOLTIPS: Record<PrimaryToolName, string> = {
+  WindowLevel: 'Window/Level: drag to adjust brightness and contrast',
+  Pan: 'Pan: drag to move the image (also works on the middle mouse button with any tool selected)',
+  Zoom: 'Zoom: drag to zoom in/out (also works on the right mouse button or scroll wheel with any tool selected)',
+  Crosshairs: 'Crosshairs: click an MPR pane to jump the other two planes to that point (MPR panes only)',
+  Length: 'Length: click-drag between two points to measure distance',
+  Angle: 'Angle: click-drag the first line, then click to place the second line\u2019s endpoint',
+  EllipticalROI: 'Ellipse: click-drag an oval to measure area, mean, max, min and std dev inside it',
+  ArrowAnnotate: 'Arrow: click-drag to draw an arrow, then type a label for it',
+};
+
+/** Tools that change how the image looks or is navigated, not tools that record a finding. */
+const VIEWING_TOOLS: PrimaryToolName[] = ['WindowLevel', 'Pan', 'Zoom', 'Crosshairs'];
+
+/** Tools that record a measurement or annotation, shown in the Measurements panel and exports.
+    RectangleROI is deliberately left off -- see the comment on ANNOTATION_TOOL_NAMES. */
+const MEASUREMENT_TOOLS: PrimaryToolName[] = ['Length', 'Angle', 'EllipticalROI', 'ArrowAnnotate'];
 
 const TOOL_ICONS: Record<PrimaryToolName, () => ReactNode> = {
   WindowLevel: IconWindowLevel,
@@ -52,7 +70,6 @@ const TOOL_ICONS: Record<PrimaryToolName, () => ReactNode> = {
   Zoom: IconZoom,
   Length: IconLength,
   Angle: IconAngle,
-  RectangleROI: IconRectangleRoi,
   EllipticalROI: IconEllipseRoi,
   ArrowAnnotate: IconArrow,
   Crosshairs: IconCrosshairs,
@@ -174,8 +191,9 @@ export default function Toolbar() {
         />
       </div>
 
-      <div className="toolbar-group toolbar-group-tools" role="group" aria-label="Tools">
-        {ANNOTATION_TOOL_NAMES.map((tool) => {
+      <div className="toolbar-group toolbar-group-tools" role="group" aria-label="Viewing tools">
+        <span className="toolbar-group-label">View</span>
+        {VIEWING_TOOLS.map((tool) => {
           const Icon = TOOL_ICONS[tool];
           const disabled = tool === 'Crosshairs' && !crosshairsAvailable;
           return (
@@ -185,8 +203,25 @@ export default function Toolbar() {
               label={TOOL_LABELS[tool]}
               active={primaryTool === tool}
               disabled={disabled}
-              title={disabled ? 'Needs the MPR + 3D layout' : undefined}
+              title={disabled ? 'Needs the MPR + 3D layout' : TOOL_TOOLTIPS[tool]}
               onClick={() => handleToolSelect(tool)}
+            />
+          );
+        })}
+      </div>
+
+      <div className="toolbar-group toolbar-group-measure" role="group" aria-label="Measurement tools">
+        <span className="toolbar-group-label">Measure</span>
+        {MEASUREMENT_TOOLS.map((tool) => {
+          const Icon = TOOL_ICONS[tool];
+          return (
+            <ToolButton
+              key={tool}
+              icon={<Icon />}
+              label={TOOL_LABELS[tool]}
+              active={primaryTool === tool}
+              onClick={() => handleToolSelect(tool)}
+              title={TOOL_TOOLTIPS[tool]}
             />
           );
         })}
