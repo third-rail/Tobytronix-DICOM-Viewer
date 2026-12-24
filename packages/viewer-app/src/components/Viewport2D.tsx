@@ -9,6 +9,7 @@ import { canvasPixelsPerMm, computeScaleBar, type ScaleBarResult } from '../corn
 import { useViewerStore, findSeries } from '../state/store';
 import type { DicomSeries, DicomStudy } from '../types/dicom';
 import CineControls from './CineControls';
+import { IconResetView } from './icons';
 
 interface Props {
   slotId: string;
@@ -39,6 +40,15 @@ export default function Viewport2D({ slotId, seriesInstanceUID, active, onActiva
   }>({ index: 0, count: 0, wc: 0, ww: 0, zoom: 100, scaleBar: null });
   const [isCinePlaying, setCinePlaying] = useState(false);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const viewportRef = useRef<Types.IStackViewport | null>(null);
+
+  function handleResetView(event: React.MouseEvent) {
+    event.stopPropagation();
+    const viewport = viewportRef.current;
+    if (!viewport) return;
+    viewport.resetCamera();
+    viewport.render();
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -62,6 +72,7 @@ export default function Viewport2D({ slotId, seriesInstanceUID, active, onActiva
         }
 
         const viewport = renderingEngine.getViewport(viewportId) as Types.IStackViewport;
+        viewportRef.current = viewport;
         const imageIds = found.series.instances.map((i) => i.imageId);
         await withTimeout(viewport.setStack(imageIds, 0), 30000, 'Decoding the first image timed out');
         if (cancelled) return;
@@ -131,6 +142,7 @@ export default function Viewport2D({ slotId, seriesInstanceUID, active, onActiva
     return () => {
       cancelled = true;
       cleanupFns.forEach((fn) => fn());
+      viewportRef.current = null;
       const renderingEngine = getOrCreateRenderingEngine();
       if (renderingEngine.getViewport(viewportId)) {
         renderingEngine.disableElement(viewportId);
@@ -146,7 +158,7 @@ export default function Viewport2D({ slotId, seriesInstanceUID, active, onActiva
   return (
     <div className={`viewport-pane ${active ? 'active' : ''}`} onClick={onActivate}>
       <div ref={elementRef} className="viewport-canvas-host" />
-      <ViewportOverlay study={found.study} series={found.series} overlay={overlay} />
+      <ViewportOverlay study={found.study} series={found.series} overlay={overlay} onResetView={handleResetView} />
       {status === 'loading' && <div className="viewport-status">Loading image…</div>}
       {status === 'error' && <div className="viewport-status error">Could not decode this image</div>}
       {found.series.isMultiframeCine && (
@@ -166,10 +178,12 @@ function ViewportOverlay({
   study,
   series,
   overlay,
+  onResetView,
 }: {
   study: DicomStudy;
   series: DicomSeries;
   overlay: { index: number; count: number; wc: number; ww: number; zoom: number; scaleBar: ScaleBarResult | null };
+  onResetView: (event: React.MouseEvent) => void;
 }) {
   return (
     <div className="viewport-overlay">
@@ -186,6 +200,9 @@ function ViewportOverlay({
         <div>
           Img {overlay.index}/{overlay.count}
         </div>
+        <button type="button" className="viewport-reset-button" onClick={onResetView} aria-label="Reset view">
+          <IconResetView />
+        </button>
       </div>
       <div className="overlay-corner bottom-left">
         <div>

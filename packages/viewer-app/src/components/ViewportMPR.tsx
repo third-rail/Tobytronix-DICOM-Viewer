@@ -5,8 +5,10 @@ import { ensureCornerstoneInitialized } from '../cornerstone/init';
 import { getOrCreateRenderingEngine } from '../cornerstone/renderingEngine';
 import { getOrCreateVolumeForSeries, volumeIdForSeries } from '../cornerstone/volumes';
 import { MPR_TOOL_GROUP_ID } from '../cornerstone/toolGroups';
+import { computeEdgeOrientationLabels, type EdgeOrientationLabels } from '../cornerstone/orientationLabels';
 import { useViewerStore, findSeries } from '../state/store';
 import type { ViewportKind } from '../state/store';
+import { IconResetView } from './icons';
 
 interface Props {
   slotId: string;
@@ -35,6 +37,16 @@ export default function ViewportMPR({ slotId, seriesInstanceUID, kind, active, o
   const found = findSeries(studies, seriesInstanceUID);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [sliceInfo, setSliceInfo] = useState({ index: 0, count: 0 });
+  const [edgeLabels, setEdgeLabels] = useState<EdgeOrientationLabels | null>(null);
+  const viewportRef = useRef<Types.IVolumeViewport | null>(null);
+
+  function handleResetView(event: React.MouseEvent) {
+    event.stopPropagation();
+    const viewport = viewportRef.current;
+    if (!viewport) return;
+    viewport.resetCamera();
+    viewport.render();
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -71,11 +83,13 @@ export default function ViewportMPR({ slotId, seriesInstanceUID, kind, active, o
         renderingEngine.renderViewport(viewportId);
 
         const viewport = renderingEngine.getViewport(viewportId) as Types.IVolumeViewport;
+        viewportRef.current = viewport;
         const updateSlice = () => {
           setSliceInfo({
             index: viewport.getCurrentImageIdIndex() + 1,
             count: volume.numFrames ?? volume.dimensions?.[2] ?? 0,
           });
+          setEdgeLabels(computeEdgeOrientationLabels(viewport.getCamera()));
         };
         updateSlice();
         element.addEventListener(Enums.Events.VOLUME_NEW_IMAGE, updateSlice);
@@ -101,6 +115,7 @@ export default function ViewportMPR({ slotId, seriesInstanceUID, kind, active, o
     return () => {
       cancelled = true;
       cleanup?.();
+      viewportRef.current = null;
       const renderingEngine = getOrCreateRenderingEngine();
       if (renderingEngine.getViewport(viewportId)) {
         renderingEngine.disableElement(viewportId);
@@ -130,7 +145,18 @@ export default function ViewportMPR({ slotId, seriesInstanceUID, kind, active, o
               {sliceInfo.index}/{sliceInfo.count}
             </div>
           )}
+          <button type="button" className="viewport-reset-button" onClick={handleResetView} aria-label="Reset view">
+            <IconResetView />
+          </button>
         </div>
+        {edgeLabels && (
+          <>
+            <div className="orientation-label orientation-top">{edgeLabels.top}</div>
+            <div className="orientation-label orientation-bottom">{edgeLabels.bottom}</div>
+            <div className="orientation-label orientation-left">{edgeLabels.left}</div>
+            <div className="orientation-label orientation-right">{edgeLabels.right}</div>
+          </>
+        )}
       </div>
       {status === 'loading' && <div className="viewport-status">Building volume…</div>}
       {status === 'error' && <div className="viewport-status error">Could not build MPR volume</div>}
