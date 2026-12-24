@@ -7,7 +7,7 @@ import type { vtkAbstractMapper } from '@kitware/vtk.js/Rendering/Core/AbstractM
 import { ensureCornerstoneInitialized } from '../cornerstone/init';
 import { getOrCreateRenderingEngine } from '../cornerstone/renderingEngine';
 import { getOrCreateVolumeForSeries, volumeIdForSeries } from '../cornerstone/volumes';
-import { VOLUME3D_TOOL_GROUP_ID } from '../cornerstone/toolGroups';
+import { VOLUME3D_TOOL_GROUP_ID, REFERENCE_LINE_COLOR_BY_KIND } from '../cornerstone/toolGroups';
 import { getOrCreateBoneLabelmapForVolume, boneLabelmapVolumeIdForVolume, BONE_SEGMENT_INDEX } from '../cornerstone/boneThreshold';
 import { showLabelmapAsSurface, removeSegmentationFromViewport, segmentationIdForVolume, setSegmentColor } from '../cornerstone/segmentation';
 import { buildSlabPlanes, effectiveSlabThicknessMm, type SlabPlanePair } from '../cornerstone/volumeSlabSync';
@@ -565,7 +565,26 @@ export default function Viewport3D({ slotId, seriesInstanceUID, active, onActiva
           onClick={() =>
             setSlabSyncOn((v) => {
               const next = !v;
-              if (next) setSlicerOn(false);
+              if (next) {
+                setSlicerOn(false);
+                // The default 3D view looks almost straight down the axial axis, so a slab's
+                // near/far faces start out edge-on to the camera and moving it is nearly
+                // invisible from there -- confirmed by Toby not seeing it move until he rotated
+                // the model to the side. Nudge the camera to an oblique angle whenever Slab Match
+                // is turned on (turntable + a little tilt, so depth along any of the three plane
+                // normals becomes visible, whichever one ends up driving it), rather than leaving
+                // the first thing a user sees looking like nothing happened.
+                const renderingEngine = getOrCreateRenderingEngine();
+                const viewport = renderingEngine.getViewport(viewportId) as Types.IVolumeViewport | undefined;
+                const camera = viewport?.getCamera();
+                if (viewport && camera?.focalPoint) {
+                  const center = camera.focalPoint as [number, number, number];
+                  const { up, right } = getOrbitAxes(camera);
+                  orbitCamera(viewport, center, up, (30 * Math.PI) / 180);
+                  orbitCamera(viewport, center, right, (20 * Math.PI) / 180);
+                  renderingEngine.renderViewport(viewportId);
+                }
+              }
               return next;
             })
           }
@@ -575,19 +594,29 @@ export default function Viewport3D({ slotId, seriesInstanceUID, active, onActiva
         </button>
         {slabSyncOn && (
           <>
+            {/* Colored to match that plane's own Crosshairs reference-line color (toolGroups.ts) --
+                thickening a plane's slab with its square handle doesn't say which plane it was by
+                itself, so this and the readout below both repeat that plane's color as the visible
+                link between "I dragged a handle over there" and "the 3D clip changed here". */}
             <select
               value={slabSyncPlane}
               onChange={(e) => setSlabSyncPlane(e.target.value as SlabSyncPlane)}
               aria-label="Plane driving the slab match"
+              style={{ color: REFERENCE_LINE_COLOR_BY_KIND[slabSyncPlane] }}
             >
               {SLAB_SYNC_PLANES.map((p) => (
-                <option key={p.id} value={p.id}>
+                <option key={p.id} value={p.id} style={{ color: REFERENCE_LINE_COLOR_BY_KIND[p.id] }}>
                   {p.label}
                 </option>
               ))}
             </select>
-            <span className="viewport-3d-slab-readout">
-              {slabThicknessMm !== null ? `${slabThicknessMm.toFixed(1)} mm` : '—'}
+            <span
+              className="viewport-3d-slab-readout"
+              style={{ color: REFERENCE_LINE_COLOR_BY_KIND[slabSyncPlane] }}
+            >
+              {slabThicknessMm !== null
+                ? `${SLAB_SYNC_PLANES.find((p) => p.id === slabSyncPlane)?.label} ${slabThicknessMm.toFixed(1)} mm`
+                : '—'}
             </span>
           </>
         )}

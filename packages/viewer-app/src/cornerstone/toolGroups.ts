@@ -12,7 +12,7 @@ export const VOLUME3D_TOOL_GROUP_ID = 'volume3dToolGroup';
 // Standard radiology convention: axial/sagittal/coronal reference lines in red/green/blue so a
 // reader can tell at a glance which crosshair line on an MPR pane belongs to which other plane,
 // instead of every line being the same color.
-const REFERENCE_LINE_COLOR_BY_KIND: Partial<Record<ViewportKind, string>> = {
+export const REFERENCE_LINE_COLOR_BY_KIND: Partial<Record<ViewportKind, string>> = {
   'mpr-axial': 'rgb(255, 92, 92)',
   'mpr-sagittal': 'rgb(100, 220, 100)',
   'mpr-coronal': 'rgb(92, 150, 255)',
