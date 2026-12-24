@@ -2,15 +2,19 @@ import { useEffect, useRef, useState } from 'react';
 import { Enums, setVolumesForViewports, type Types } from '@cornerstonejs/core';
 import * as cornerstoneTools from '@cornerstonejs/tools';
 import type { VolumeCroppingTool } from '@cornerstonejs/tools';
+import vtkPlane from '@kitware/vtk.js/Common/DataModel/Plane.js';
+import type { vtkAbstractMapper } from '@kitware/vtk.js/Rendering/Core/AbstractMapper';
 import { ensureCornerstoneInitialized } from '../cornerstone/init';
 import { getOrCreateRenderingEngine } from '../cornerstone/renderingEngine';
 import { getOrCreateVolumeForSeries, volumeIdForSeries } from '../cornerstone/volumes';
 import { VOLUME3D_TOOL_GROUP_ID } from '../cornerstone/toolGroups';
 import { getOrCreateBoneLabelmapForVolume, boneLabelmapVolumeIdForVolume, BONE_SEGMENT_INDEX } from '../cornerstone/boneThreshold';
 import { showLabelmapAsSurface, removeSegmentationFromViewport, segmentationIdForVolume, setSegmentColor } from '../cornerstone/segmentation';
+import { buildSlabPlanes, effectiveSlabThicknessMm, type SlabPlanePair } from '../cornerstone/volumeSlabSync';
 import { getOrbitAxes, orbitCamera } from '../cornerstone/volumeRotation';
 import { registerViewportControls } from '../cornerstone/activeViewportControls';
 import { useViewerStore, findSeries } from '../state/store';
+import type { ViewportKind } from '../state/store';
 import { IconResetView } from './icons';
 
 // Ivory, matching the shaded-surface look the rendering plan is working toward -- CT bone is the
@@ -44,6 +48,17 @@ const DEFAULT_AMBIENT = 0.2;
 const DEFAULT_DIFFUSE = 0.9;
 const DEFAULT_SPECULAR = 0.3;
 const DEFAULT_RENDER_MODE: RenderMode = 'volume';
+
+// Which MPR pane's slice position, tilt and Crosshairs slab thickness the 3D pane's clip follows
+// when "Slab Match" is on -- one of the three reformatted planes in the mpr3d layout (see
+// state/store.ts's buildSlotsForLayout), never this 3D pane itself.
+const SLAB_SYNC_PLANES = [
+  { id: 'mpr-axial', label: 'Axial' },
+  { id: 'mpr-sagittal', label: 'Sagittal' },
+  { id: 'mpr-coronal', label: 'Coronal' },
+] as const satisfies readonly { id: ViewportKind; label: string }[];
+type SlabSyncPlane = (typeof SLAB_SYNC_PLANES)[number]['id'];
+const DEFAULT_SLAB_SYNC_PLANE: SlabSyncPlane = 'mpr-axial';
 
 // Rotating the model automatically ("movie" playback). The two single-axis modes rotate around
 // exactly the axes a manual drag would (see volumeRotation.ts), so switching between automatic
@@ -91,6 +106,55 @@ function setVolumeActorVisible(viewport: Types.IVolumeViewport, visible: boolean
   actor?.setVisibility(visible);
 }
 
+/** Every actor currently in the viewport whose mapper supports vtk.js clipping planes -- the
+ * volume render and/or the bone surface mesh, whichever the current render mode has visible --
+ * found fresh each call rather than cached, so a render-mode switch that adds or removes an actor
+ * (see the renderMode effect below) is picked up on the very next slab-sync tick with no extra
+ * wiring. */
+function getClippableMappers(viewport: Types.IVolumeViewport): vtkAbstractMapper[] {
+  const mappers: vtkAbstractMapper[] = [];
+  for (const { actor } of viewport.getActors()) {
+    const getMapper = (actor as { getMapper?: () => vtkAbstractMapper }).getMapper;
+    const mapper = getMapper?.call(actor);
+    if (mapper && typeof mapper.addClippingPlane === 'function') {
+      mappers.push(mapper);
+    }
+  }
+  return mappers;
+}
+
+/** Replaces whichever slab clipping planes a previous call applied (if any) with a fresh pair
+ * built from `pair`, across every clippable actor currently in the viewport. Recreates rather
+ * than mutates the plane instances in place, matching how Cornerstone3D's own VolumeCroppingTool
+ * keeps its own box-crop planes in sync as they move. Returns the new planes, to pass back in as
+ * `previous` next time. */
+function applySlabClippingPlanes(
+  viewport: Types.IVolumeViewport,
+  pair: SlabPlanePair,
+  previous: ReturnType<typeof vtkPlane.newInstance>[],
+): ReturnType<typeof vtkPlane.newInstance>[] {
+  const mappers = getClippableMappers(viewport);
+  for (const plane of previous) {
+    for (const mapper of mappers) mapper.removeClippingPlane(plane);
+  }
+  const planes = [vtkPlane.newInstance(pair.near), vtkPlane.newInstance(pair.far)];
+  for (const mapper of mappers) {
+    for (const plane of planes) mapper.addClippingPlane(plane);
+  }
+  return planes;
+}
+
+/** Undoes applySlabClippingPlanes -- removes `planes` from every clippable actor currently in the
+ * viewport, so turning "Slab Match" off (or switching away from this series/unmounting) restores
+ * the full, unclipped render. */
+function clearSlabClippingPlanes(viewport: Types.IVolumeViewport, planes: ReturnType<typeof vtkPlane.newInstance>[]) {
+  if (!planes.length) return;
+  const mappers = getClippableMappers(viewport);
+  for (const plane of planes) {
+    for (const mapper of mappers) mapper.removeClippingPlane(plane);
+  }
+}
+
 export default function Viewport3D({ slotId, seriesInstanceUID, active, onActivate }: Props) {
   const elementRef = useRef<HTMLDivElement>(null);
   const viewportId = `viewport-${slotId}`;
@@ -110,6 +174,16 @@ export default function Viewport3D({ slotId, seriesInstanceUID, active, onActiva
   const [boneSurfaceStatus, setBoneSurfaceStatus] = useState<'idle' | 'building' | 'ready' | 'error'>(
     'idle',
   );
+  // Off by default -- most sessions want the full model, and this clips it to a slab of whichever
+  // MPR pane is chosen below. See the slab-sync effect for how the clip itself is kept live.
+  const [slabSyncOn, setSlabSyncOn] = useState(false);
+  const [slabSyncPlane, setSlabSyncPlane] = useState<SlabSyncPlane>(DEFAULT_SLAB_SYNC_PLANE);
+  // The thickness actually being clipped to, in mm, for the readout next to the plane picker --
+  // null while sync is on but the chosen plane's pane isn't present (e.g. a non-mpr3d layout).
+  const [slabThicknessMm, setSlabThicknessMm] = useState<number | null>(null);
+  // The clipping-plane pair currently applied, so the next tick (or the effect's cleanup) can
+  // remove exactly these before adding/leaving the viewport unclipped.
+  const slabPlanesRef = useRef<ReturnType<typeof vtkPlane.newInstance>[]>([]);
   const [movieOn, setMovieOn] = useState(false);
   const [movieOpen, setMovieOpen] = useState(false);
   const [movieAxis, setMovieAxis] = useState<MovieAxis>(DEFAULT_MOVIE_AXIS);
@@ -138,6 +212,8 @@ export default function Viewport3D({ slotId, seriesInstanceUID, active, onActiva
     setSlicerOn(false);
     setRenderMode(DEFAULT_RENDER_MODE);
     setLightingOpen(false);
+    setSlabSyncOn(false);
+    setSlabSyncPlane(DEFAULT_SLAB_SYNC_PLANE);
     setMovieOn(false);
     setMovieOpen(false);
     setMovieAxis(DEFAULT_MOVIE_AXIS);
@@ -308,6 +384,62 @@ export default function Viewport3D({ slotId, seriesInstanceUID, active, onActiva
     getOrCreateRenderingEngine().renderViewport(viewportId);
   }, [slicerOn, status, viewportId]);
 
+  // Keeps the volume clipped to the slab the chosen MPR pane's slice position, tilt and
+  // Crosshairs slab-thickness handle are currently showing -- polled every frame (cheap getters,
+  // only while the option is on) rather than wired to a specific Cornerstone3D event, since
+  // slice/camera/slab-thickness changes on that pane fire from several different places and the
+  // thickness handle in particular isn't tied to a dedicated event. Reading the driving
+  // viewport's live state directly also means this keeps tracking it even if that pane's
+  // Crosshairs tool itself is passive/disabled -- slab thickness lives on the viewport, not the
+  // tool (see volumeSlabSync.ts).
+  useEffect(() => {
+    if (!slabSyncOn || status !== 'ready') return;
+    const renderingEngine = getOrCreateRenderingEngine();
+    const viewport = renderingEngine.getViewport(viewportId) as Types.IVolumeViewport | undefined;
+    if (!viewport) return;
+
+    let frameId: number;
+    function tick() {
+      if (!viewport) return;
+      // Only match a plane pane that's showing this same series -- the layout doesn't guarantee
+      // every slot holds the same series, and clipping to another series' slice geometry would
+      // be meaningless (different series can have an entirely different spatial frame).
+      const slot = useViewerStore
+        .getState()
+        .slots.find((s) => s.kind === slabSyncPlane && s.seriesInstanceUID === seriesInstanceUID);
+      const drivingViewport = slot
+        ? (getOrCreateRenderingEngine().getViewport(`viewport-${slot.id}`) as Types.IVolumeViewport | undefined)
+        : undefined;
+      const camera = drivingViewport?.getCamera();
+
+      if (drivingViewport && camera?.focalPoint && camera.viewPlaneNormal) {
+        const rawThicknessMm = drivingViewport.getSlabThickness();
+        setSlabThicknessMm(effectiveSlabThicknessMm(rawThicknessMm));
+        const pair = buildSlabPlanes(camera.focalPoint, camera.viewPlaneNormal, rawThicknessMm);
+        slabPlanesRef.current = applySlabClippingPlanes(viewport, pair, slabPlanesRef.current);
+        renderingEngine.renderViewport(viewportId);
+      } else {
+        // The chosen plane's pane isn't present (e.g. a layout without all three MPR panes) --
+        // nothing to match against, so leave the volume unclipped rather than guess.
+        setSlabThicknessMm(null);
+        if (slabPlanesRef.current.length) {
+          clearSlabClippingPlanes(viewport, slabPlanesRef.current);
+          slabPlanesRef.current = [];
+          renderingEngine.renderViewport(viewportId);
+        }
+      }
+      frameId = requestAnimationFrame(tick);
+    }
+    frameId = requestAnimationFrame(tick);
+
+    return () => {
+      cancelAnimationFrame(frameId);
+      clearSlabClippingPlanes(viewport, slabPlanesRef.current);
+      slabPlanesRef.current = [];
+      renderingEngine.renderViewport(viewportId);
+    };
+  }, [slabSyncOn, slabSyncPlane, status, viewportId, seriesInstanceUID]);
+
   useEffect(() => {
     if (status !== 'ready' || !found || !isCT) return;
     const renderingEngine = getOrCreateRenderingEngine();
@@ -386,10 +518,53 @@ export default function Viewport3D({ slotId, seriesInstanceUID, active, onActiva
         <button
           type="button"
           className={slicerOn ? 'toggle-on' : ''}
-          onClick={() => setSlicerOn((v) => !v)}
+          onClick={() =>
+            setSlicerOn((v) => {
+              const next = !v;
+              // The slicer's box crop and the slab match both clip the same actors by adding
+              // their own vtk.js clipping planes -- leaving both on would intersect the two
+              // (and the slicer's own reset/update logic removes every plane it doesn't own,
+              // silently wiping the slab's), so each turns the other off instead of combining.
+              if (next) setSlabSyncOn(false);
+              return next;
+            })
+          }
+          title="Crop the volume with a draggable box"
         >
           Slicer
         </button>
+        <button
+          type="button"
+          className={slabSyncOn ? 'toggle-on' : ''}
+          onClick={() =>
+            setSlabSyncOn((v) => {
+              const next = !v;
+              if (next) setSlicerOn(false);
+              return next;
+            })
+          }
+          title="Clip the volume to the slab the chosen MPR pane's slice position, tilt and thickness currently show"
+        >
+          Slab Match
+        </button>
+        {slabSyncOn && (
+          <>
+            <select
+              value={slabSyncPlane}
+              onChange={(e) => setSlabSyncPlane(e.target.value as SlabSyncPlane)}
+              aria-label="Plane driving the slab match"
+            >
+              {SLAB_SYNC_PLANES.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.label}
+                </option>
+              ))}
+            </select>
+            <span className="viewport-3d-slab-readout">
+              {slabThicknessMm !== null ? `${slabThicknessMm.toFixed(1)} mm` : '—'}
+            </span>
+          </>
+        )}
         <button
           type="button"
           className={lightingOpen ? 'toggle-on' : ''}

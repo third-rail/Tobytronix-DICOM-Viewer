@@ -922,7 +922,14 @@ body.resizing-panel {
   bottom: 6px;
   right: 6px;
   display: flex;
+  align-items: center;
   gap: 6px;
+}
+
+.viewport-3d-slab-readout {
+  color: var(--text-dim);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
 }
 
 .viewport-3d-lighting {
