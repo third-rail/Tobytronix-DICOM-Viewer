@@ -32,6 +32,12 @@ export interface DicomStudy {
   series: DicomSeries[];
 }
 
+export interface MeasurementDetail {
+  label: string;
+  value: string;
+  unit: string;
+}
+
 export interface Measurement {
   annotationUID: string;
   toolName: string;
@@ -39,4 +45,6 @@ export interface Measurement {
   label: string;
   value: string;
   unit: string;
+  /** Extra stat lines beyond the primary label/value/unit -- e.g. Mean/Max/Min/Std Dev for an ROI. */
+  details?: MeasurementDetail[];
 }
