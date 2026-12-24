@@ -259,6 +259,7 @@ export default function Viewport3D({ slotId, seriesInstanceUID, active, onActiva
   return (
     <div className={`viewport-pane ${active ? 'active' : ''}`} onClick={onActivate}>
       <div ref={elementRef} className="viewport-canvas-host" />
+      {active && <div className="viewport-active-ring" />}
       <div className="viewport-overlay">
         <div className="overlay-corner top-left">
           <div>{found.study.patientName}</div>

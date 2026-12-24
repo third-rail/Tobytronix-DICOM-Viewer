@@ -113,6 +113,8 @@ export default function Toolbar() {
     ? findSeries(studies, activeSlot.seriesInstanceUID)?.series.modality
     : undefined;
   const windowPresets = windowPresetsForModality(activeModality);
+  const invertedSlotIds = useViewerStore((s) => s.invertedSlotIds);
+  const isActiveInverted = !!activeSlotId && (invertedSlotIds[activeSlotId] ?? false);
 
   function handleToolSelect(tool: PrimaryToolName) {
     setPrimaryToolInStore(tool);
@@ -175,6 +177,7 @@ export default function Toolbar() {
         <ToolButton
           icon={<IconInvert />}
           label="Invert"
+          active={isActiveInverted}
           disabled={!canApplyVoiControls}
           onClick={() => activeSlotId && toggleInvertForSlot(activeSlotId)}
           title={canApplyVoiControls ? 'Toggle negative (inverted grayscale)' : 'Select a 2D or MPR pane to invert'}

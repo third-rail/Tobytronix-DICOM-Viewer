@@ -83,6 +83,11 @@ interface ViewerState {
   layout: LayoutPreset;
   slots: ViewportSlot[];
   activeSlotId: string | null;
+  /** Whether each slot's viewport currently has the negative (inverted grayscale) LUT applied --
+   * kept here, rather than read off the Cornerstone3D viewport directly, so the toolbar's Invert
+   * button (a sibling component, not a descendant of the viewport it controls) can show a pressed
+   * state for the active pane. */
+  invertedSlotIds: Record<string, boolean>;
 
   primaryTool: PrimaryToolName;
   leftPanelOpen: boolean;
@@ -105,6 +110,7 @@ interface ViewerState {
   assignSeriesToSlot: (slotId: string, seriesInstanceUID: string, kind?: ViewportKind) => void;
   assignSeriesToAllSlots: (seriesInstanceUID: string) => void;
   setActiveSlot: (slotId: string) => void;
+  setSlotInverted: (slotId: string, inverted: boolean) => void;
 
   setPrimaryTool: (tool: PrimaryToolName) => void;
   toggleLeftPanel: () => void;
@@ -128,6 +134,7 @@ export const useViewerStore = create<ViewerState>((set, get) => ({
   layout: '2x2',
   slots: buildSlotsForLayout('2x2'),
   activeSlotId: 'slot-0',
+  invertedSlotIds: {},
 
   primaryTool: 'WindowLevel',
   leftPanelOpen: true,
@@ -189,6 +196,8 @@ export const useViewerStore = create<ViewerState>((set, get) => ({
     })),
 
   setActiveSlot: (slotId) => set({ activeSlotId: slotId }),
+  setSlotInverted: (slotId, inverted) =>
+    set((state) => ({ invertedSlotIds: { ...state.invertedSlotIds, [slotId]: inverted } })),
 
   setPrimaryTool: (tool) => set({ primaryTool: tool }),
   toggleLeftPanel: () => set((s) => ({ leftPanelOpen: !s.leftPanelOpen })),
