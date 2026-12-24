@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Enums, eventTarget, setVolumesForViewports, type Types } from '@cornerstonejs/core';
+import { Enums, eventTarget, setVolumesForViewports, utilities as csUtils, type Types } from '@cornerstonejs/core';
 import * as cornerstoneTools from '@cornerstonejs/tools';
 import { ensureCornerstoneInitialized } from '../cornerstone/init';
 import { getOrCreateRenderingEngine } from '../cornerstone/renderingEngine';
@@ -45,6 +45,20 @@ const DIMENSION_INDEX_BY_KIND: Record<Props['kind'], 0 | 1 | 2> = {
   'mpr-axial': 2,
 };
 
+// viewport.scroll() (the method) always steps by this viewport's *current* slab thickness -- even
+// its near-invisible 0.05mm default -- not by one native slice. That's fine while no Crosshairs
+// square handle has set a real thickness (the step then equals native spacing anyway), but once
+// one has, the step balloons while this file's own "count" display (volume.dimensions) stays the
+// native per-voxel total, so the two drift apart: the shown index collapses toward 0 while count
+// stays e.g. 512 (see SliceScrubber). csUtils.scroll() -- what Cornerstone3D's own wheel-scroll
+// tool and cine player already use -- steps by native slice spacing by default, so routing every
+// slider/reset/remembered-slice move through this keeps them all in the same units as count,
+// regardless of slab thickness. (Its TS signature is typed for IViewport | IVideoViewport, which a
+// concrete VolumeViewport doesn't structurally satisfy despite implementing it -- hence the cast.)
+function scrollNative(viewport: Types.IVolumeViewport, delta: number) {
+  csUtils.scroll(viewport as unknown as Types.IViewport, { delta });
+}
+
 export default function ViewportMPR({ slotId, seriesInstanceUID, kind, active, onActivate }: Props) {
   const elementRef = useRef<HTMLDivElement>(null);
   const viewportId = `viewport-${slotId}`;
@@ -74,8 +88,8 @@ export default function ViewportMPR({ slotId, seriesInstanceUID, kind, active, o
     // explicitly too, so this button actually undoes everything Crosshairs can change on a plane.
     viewport.resetSlabThickness();
     viewport.setProperties({ voiRange: originalVoiRangeRef.current, invert: false });
-    const delta = originalSliceIndexRef.current - viewport.getCurrentImageIdIndex();
-    if (delta !== 0) viewport.scroll(delta);
+    const delta = originalSliceIndexRef.current - viewport.getSliceIndex();
+    if (delta !== 0) scrollNative(viewport, delta);
     useViewerStore.getState().forgetSeriesView(found.series.seriesInstanceUID, kind);
     viewport.render();
   }
@@ -146,7 +160,7 @@ export default function ViewportMPR({ slotId, seriesInstanceUID, kind, active, o
 
         const nativeVoiRange = viewport.getProperties()?.voiRange;
         originalVoiRangeRef.current = nativeVoiRange;
-        originalSliceIndexRef.current = viewport.getCurrentImageIdIndex();
+        originalSliceIndexRef.current = viewport.getSliceIndex();
 
         const memory = useViewerStore.getState().seriesViewMemory[found.series.seriesInstanceUID];
         if (memory?.voiRange) {
@@ -154,21 +168,23 @@ export default function ViewportMPR({ slotId, seriesInstanceUID, kind, active, o
         }
         const rememberedSliceIndex = memory?.sliceIndexByPlane?.[kind];
         if (rememberedSliceIndex !== undefined) {
-          const delta = rememberedSliceIndex - viewport.getCurrentImageIdIndex();
-          if (delta !== 0) viewport.scroll(delta);
+          const delta = rememberedSliceIndex - viewport.getSliceIndex();
+          if (delta !== 0) scrollNative(viewport, delta);
         }
         viewport.render();
 
-        const unregisterControls = registerViewportControls(slotId, { scroll: (delta) => viewport.scroll(delta) });
+        const unregisterControls = registerViewportControls(slotId, {
+          scroll: (delta) => scrollNative(viewport, delta),
+        });
         const updateSlice = () => {
           setSliceInfo({
-            index: viewport.getCurrentImageIdIndex() + 1,
+            index: viewport.getSliceIndex() + 1,
             count: volume.dimensions?.[DIMENSION_INDEX_BY_KIND[kind]] ?? volume.numFrames ?? 0,
           });
           setEdgeLabels(computeEdgeOrientationLabels(viewport.getCamera()));
           useViewerStore.getState().rememberSeriesView(found.series.seriesInstanceUID, kind, {
             voiRange: viewport.getProperties()?.voiRange,
-            sliceIndex: viewport.getCurrentImageIdIndex(),
+            sliceIndex: viewport.getSliceIndex(),
           });
           setSlotInverted(slotId, viewport.getProperties()?.invert ?? false);
         };
@@ -262,7 +278,9 @@ export default function ViewportMPR({ slotId, seriesInstanceUID, kind, active, o
           viewportId={viewportId}
           index={sliceInfo.index}
           count={sliceInfo.count}
-          onSeek={(delta) => viewportRef.current?.scroll(delta)}
+          onSeek={(delta) => {
+            if (viewportRef.current) scrollNative(viewportRef.current, delta);
+          }}
           clearsBottomLabel
         />
       )}
