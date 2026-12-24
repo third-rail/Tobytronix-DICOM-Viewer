@@ -226,6 +226,8 @@ export default function Viewport2D({ slotId, seriesInstanceUID, active, onActiva
         />
       ) : (
         <SliceScrubber
+          slotId={slotId}
+          viewportId={viewportId}
           index={overlay.index}
           count={overlay.count}
           onSeek={(delta) => viewportRef.current?.scroll(delta)}

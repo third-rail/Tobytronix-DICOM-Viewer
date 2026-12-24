@@ -5,11 +5,13 @@ import { getViewportControls } from './activeViewportControls';
  * Global reading-room shortcuts, scoped to the active viewport slot:
  *   Page Up / Page Down  — step through the active viewport's slices (2D stack and MPR panes)
  *   Left / Right arrow   — switch the active viewport to the previous/next series in its study
- *   Space                — play/pause cine on the active viewport, if it's a multiframe series
+ *   Space                — play/pause auto-advance on the active viewport, if it has slices to
+ *                          step through (a multiframe series' CineControls, or a regular
+ *                          multi-instance series' SliceScrubber, in either the 2D stack or an MPR
+ *                          pane)
  *
- * Cine only wires up for the plain 2D stack viewport (the only one that can hold a multiframe
- * series); scroll wires up for both 2D stack and MPR panes, alongside the MPR panes' own
- * crosshairs-driven navigation.
+ * Both toggleCine and scroll wire up for the 2D stack and MPR panes alike; the MPR panes also
+ * layer their own crosshairs-driven navigation on top of scroll.
  */
 
 function isEditableTarget(target: EventTarget | null): boolean {

@@ -247,6 +247,8 @@ export default function ViewportMPR({ slotId, seriesInstanceUID, kind, active, o
       </div>
       {status === 'ready' && (
         <SliceScrubber
+          slotId={slotId}
+          viewportId={viewportId}
           index={sliceInfo.index}
           count={sliceInfo.count}
           onSeek={(delta) => viewportRef.current?.scroll(delta)}
