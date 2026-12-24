@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { useRef } from 'react';
-import { useViewerStore, findSeries, PLAYBACK_FPS_MIN, PLAYBACK_FPS_MAX } from '../state/store';
+import { useViewerStore, findSeries } from '../state/store';
 import type { LayoutPreset, ViewportKind } from '../state/store';
 import { ANNOTATION_TOOL_NAMES, setPrimaryTool, STACK_TOOL_GROUP_ID, MPR_TOOL_GROUP_ID } from '../cornerstone/toolGroups';
 import type { PrimaryToolName } from '../cornerstone/toolGroups';
@@ -96,8 +96,6 @@ export default function Toolbar() {
   const setPrimaryToolInStore = useViewerStore((s) => s.setPrimaryTool);
   const layout = useViewerStore((s) => s.layout);
   const setLayout = useViewerStore((s) => s.setLayout);
-  const playbackFps = useViewerStore((s) => s.playbackFps);
-  const setPlaybackFps = useViewerStore((s) => s.setPlaybackFps);
   const leftPanelOpen = useViewerStore((s) => s.leftPanelOpen);
   const rightPanelOpen = useViewerStore((s) => s.rightPanelOpen);
   const toggleLeftPanel = useViewerStore((s) => s.toggleLeftPanel);
@@ -237,20 +235,6 @@ export default function Toolbar() {
               </option>
             ))}
           </select>
-        </label>
-      </div>
-
-      <div className="toolbar-group toolbar-group-playback" role="group" aria-label="Playback">
-        <label className="layout-picker" title="Frames per second for play/pause auto-advance, in the 2D and MPR panes">
-          FPS
-          <input
-            type="number"
-            min={PLAYBACK_FPS_MIN}
-            max={PLAYBACK_FPS_MAX}
-            value={playbackFps}
-            onChange={(e) => setPlaybackFps(Number(e.target.value))}
-            aria-label="Playback frames per second"
-          />
         </label>
       </div>
 

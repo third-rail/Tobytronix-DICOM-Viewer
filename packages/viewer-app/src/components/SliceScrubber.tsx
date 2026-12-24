@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { getEnabledElementByViewportId } from '@cornerstonejs/core';
 import * as cornerstoneTools from '@cornerstonejs/tools';
 import { registerViewportControls } from '../cornerstone/activeViewportControls';
-import { useViewerStore } from '../state/store';
+import { useViewerStore, PLAYBACK_FPS_MIN, PLAYBACK_FPS_MAX } from '../state/store';
 import { IconLink } from './icons';
 
 interface Props {
@@ -36,6 +36,7 @@ interface Props {
  */
 export default function SliceScrubber({ slotId, viewportId, index, count, onSeek, clearsBottomLabel }: Props) {
   const playbackFps = useViewerStore((s) => s.playbackFps);
+  const setPlaybackFps = useViewerStore((s) => s.setPlaybackFps);
   const isLinked = useViewerStore((s) => s.linkedPlaybackSlotIds[slotId] ?? false);
   const isLinkedPlaying = useViewerStore((s) => s.isLinkedPlaybackPlaying);
   const setLinkedPlaying = useViewerStore((s) => s.setLinkedPlaybackPlaying);
@@ -111,6 +112,17 @@ export default function SliceScrubber({ slotId, viewportId, index, count, onSeek
       >
         {isPlaying ? '⏸' : '▶'}
       </button>
+      <input
+        type="number"
+        className="slice-fps-input"
+        min={PLAYBACK_FPS_MIN}
+        max={PLAYBACK_FPS_MAX}
+        value={playbackFps}
+        onChange={(e) => setPlaybackFps(Number(e.target.value))}
+        onClick={(event) => event.stopPropagation()}
+        title="Playback speed (frames per second), shared by every pane"
+        aria-label="Playback frames per second"
+      />
       <input
         type="range"
         className="slice-scrubber"
