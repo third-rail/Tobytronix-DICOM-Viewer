@@ -126,6 +126,9 @@ interface ViewerState {
    * switches, the same way Crosshairs' own on/off state works. */
   readoutEnabled: boolean;
 
+  /** Whether the keyboard/mouse shortcuts overlay (see ShortcutsOverlay.tsx) is shown. */
+  shortcutsOpen: boolean;
+
   measurements: Measurement[];
 
   seriesViewMemory: Record<string, SeriesViewMemory>;
@@ -161,6 +164,8 @@ interface ViewerState {
   toggleLeftPanel: () => void;
   toggleRightPanel: () => void;
   toggleReadout: () => void;
+  toggleShortcuts: () => void;
+  setShortcutsOpen: (open: boolean) => void;
   setLeftPanelWidth: (width: number) => void;
   setRightPanelWidth: (width: number) => void;
 
@@ -210,6 +215,7 @@ export const useViewerStore = create<ViewerState>((set, get) => ({
   leftPanelWidth: loadStoredPanelWidths().left,
   rightPanelWidth: loadStoredPanelWidths().right,
   readoutEnabled: true,
+  shortcutsOpen: false,
 
   measurements: [],
 
@@ -294,6 +300,8 @@ export const useViewerStore = create<ViewerState>((set, get) => ({
   toggleLeftPanel: () => set((s) => ({ leftPanelOpen: !s.leftPanelOpen })),
   toggleRightPanel: () => set((s) => ({ rightPanelOpen: !s.rightPanelOpen })),
   toggleReadout: () => set((s) => ({ readoutEnabled: !s.readoutEnabled })),
+  toggleShortcuts: () => set((s) => ({ shortcutsOpen: !s.shortcutsOpen })),
+  setShortcutsOpen: (open) => set({ shortcutsOpen: open }),
 
   setLeftPanelWidth: (width) =>
     set((s) => {

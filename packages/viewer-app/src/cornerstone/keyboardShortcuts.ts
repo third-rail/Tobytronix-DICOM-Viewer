@@ -9,6 +9,8 @@ import { getViewportControls } from './activeViewportControls';
  *                          step through (a multiframe series' CineControls, or a regular
  *                          multi-instance series' SliceScrubber, in either the 2D stack or an MPR
  *                          pane)
+ *   ?                    — toggle the shortcuts overlay (ShortcutsOverlay.tsx); unlike the rest
+ *                          of these, this one doesn't need an active viewport
  *
  * Both toggleCine and scroll wire up for the 2D stack and MPR panes alike; the MPR panes also
  * layer their own crosshairs-driven navigation on top of scroll.
@@ -40,6 +42,12 @@ function switchSeries(direction: 1 | -1) {
 
 function handleKeyDown(event: KeyboardEvent) {
   if (isEditableTarget(event.target)) return;
+
+  if (event.key === '?') {
+    event.preventDefault();
+    useViewerStore.getState().toggleShortcuts();
+    return;
+  }
 
   const { activeSlotId } = useViewerStore.getState();
   if (!activeSlotId) return;
