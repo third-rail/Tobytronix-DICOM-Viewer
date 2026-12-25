@@ -18,10 +18,8 @@ function fakeVolume(volumeId: string, range: [number, number]) {
   return {
     volumeId,
     dimensions: [10, 20, 30],
-    imageData: {
-      getPointData: () => ({
-        getScalars: () => ({ getRange: () => range }),
-      }),
+    voxelManager: {
+      getRange: () => range,
     },
   } as const;
 }

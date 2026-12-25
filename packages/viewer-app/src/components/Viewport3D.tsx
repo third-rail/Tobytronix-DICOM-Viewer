@@ -738,8 +738,14 @@ export default function Viewport3D({ slotId, seriesInstanceUID, active, onActiva
         renderingEngine.renderViewport(viewportId);
       }
     };
+    // `found` is deliberately left out (same reasoning as the Slices effect above and the
+    // bone-surface effect below): findSeries() returns a new object every render, so including it
+    // reran this whole build -- tear down, re-threshold, re-add the segmentation -- on every
+    // unrelated re-render of this component, which is also where the harness caught a real
+    // "volumeId already in cache" error from the labelmap volume being torn down and recreated
+    // mid-build.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [skinOn, skinThresholdCommitted, status, viewportId, found]);
+  }, [skinOn, skinThresholdCommitted, status, viewportId]);
 
   // Applies an opacity change to the skin surface actor live, same reasoning as the slices
   // opacity effect above.
@@ -1071,7 +1077,7 @@ export default function Viewport3D({ slotId, seriesInstanceUID, active, onActiva
       {slicesOn && (
         <div className="viewport-3d-slices" onClick={(e) => e.stopPropagation()}>
           <label>
-            <span>Opacity</span>
+            <span>Slices opacity</span>
             <input
               type="range"
               min={0}
@@ -1087,7 +1093,7 @@ export default function Viewport3D({ slotId, seriesInstanceUID, active, onActiva
       {skinOn && (
         <div className="viewport-3d-skin" onClick={(e) => e.stopPropagation()}>
           <label>
-            <span>Opacity</span>
+            <span>Skin opacity</span>
             <input
               type="range"
               min={0}
@@ -1099,7 +1105,7 @@ export default function Viewport3D({ slotId, seriesInstanceUID, active, onActiva
             />
           </label>
           <label>
-            <span>Threshold</span>
+            <span>Skin threshold</span>
             <input
               type="range"
               min={MIN_SKIN_THRESHOLD_PERCENT}

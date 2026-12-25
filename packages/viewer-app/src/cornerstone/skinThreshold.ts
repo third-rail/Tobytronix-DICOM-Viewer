@@ -47,10 +47,16 @@ export function getOrCreateSkinLabelmapForVolume(
       volumeId: labelmapVolumeId,
     })) as Types.IImageVolume;
 
-    if (!sourceVolume.imageData) {
-      throw new Error(`Volume ${sourceVolume.volumeId} has no imageData yet -- load it before thresholding`);
+    if (!sourceVolume.voxelManager) {
+      throw new Error(`Volume ${sourceVolume.volumeId} has no voxelManager yet -- load it before thresholding`);
     }
-    const [min, max] = sourceVolume.imageData.getPointData().getScalars().getRange();
+    // Reads the range via the voxel manager's own getRange(), not
+    // imageData.getPointData().getScalars() -- Cornerstone3D's ImageVolume backs its imageData
+    // with a lazy, voxel-manager-proxied scalars array (see volumeSliceActors.ts's
+    // ensureMaterializedScalars doc comment for the full story), so getScalars() returns null and
+    // .getRange() on it throws. The voxel manager itself has its own getRange() that reads the
+    // underlying data directly, with no need to force-materialize a full copy just for this.
+    const [min, max] = sourceVolume.voxelManager.getRange();
     const lowerBound = min + (max - min) * (thresholdPercent / 100);
 
     const [iMax, jMax, kMax] = sourceVolume.dimensions;
