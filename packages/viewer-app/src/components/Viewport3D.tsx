@@ -21,6 +21,7 @@ import {
   segmentationIdForVolume,
   setSegmentColor,
   setSurfaceOpacity,
+  onSurfaceRendered,
 } from '../cornerstone/segmentation';
 import {
   applySlabClippingPlanes,
@@ -31,12 +32,17 @@ import {
 import {
   createVolumeSliceActor,
   updateVolumeSlicePlane,
+  updateVolumeSliceWindow,
   setVolumeSliceOpacity,
   type VolumeSliceActorEntry,
 } from '../cornerstone/volumeSliceActors';
 import { getOrbitAxes, orbitCamera } from '../cornerstone/volumeRotation';
 import { registerViewportControls } from '../cornerstone/activeViewportControls';
-import { subscribeToSlabDrivingState, type SlabDrivingState } from '../platform/popoutChannel';
+import {
+  subscribeToSlabDrivingState,
+  requestSlabDrivingStateRefresh,
+  type SlabDrivingState,
+} from '../platform/popoutChannel';
 import { useViewerStore, findSeries } from '../state/store';
 import type { ViewportKind } from '../state/store';
 import { IconResetView } from './icons';
@@ -150,9 +156,18 @@ export default function Viewport3D({ slotId, seriesInstanceUID, active, onActiva
   const viewportId = `viewport-${slotId}`;
   const studies = useViewerStore((s) => s.studies);
   const found = findSeries(studies, seriesInstanceUID);
+  // The shared window/level the driving MPR panes are showing for this series, subscribed
+  // reactively (not just read once) so "Slices in 3D" can re-window live if it changes after the
+  // slices are already on screen.
+  const voiRange = useViewerStore((s) => s.seriesViewMemory[seriesInstanceUID]?.voiRange);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [preset, setPreset] = useState<string>(DEFAULT_PRESET);
   const [slicerOn, setSlicerOn] = useState(false);
+  // Whether the raw volume render itself is shown. Defaults on; turning on Slices or Skin hides
+  // it by default (see their button handlers below) since both would otherwise sit unseen inside
+  // -- or, on MRI, entirely inside -- the current solid-block volume render. This button brings it
+  // back regardless of what's driving the default.
+  const [volumeVisible, setVolumeVisible] = useState(true);
   const [lightingOpen, setLightingOpen] = useState(false);
   // Presets ship with fairly flat shading (low ambient/specular). Defaults here add a bit more
   // contrast between lit and shadowed surface than the raw preset alone, closer to how a shaded
@@ -262,6 +277,7 @@ export default function Viewport3D({ slotId, seriesInstanceUID, active, onActiva
     setSkinOpacity(DEFAULT_SKIN_OPACITY);
     setSkinThreshold(DEFAULT_SKIN_THRESHOLD_PERCENT);
     setSkinThresholdCommitted(DEFAULT_SKIN_THRESHOLD_PERCENT);
+    setVolumeVisible(true);
     if (viewport) renderingEngine.renderViewport(viewportId);
   }
 
@@ -473,6 +489,10 @@ export default function Viewport3D({ slotId, seriesInstanceUID, active, onActiva
       if (kind !== slabSyncPlane || broadcastSeriesInstanceUID !== seriesInstanceUID) return;
       broadcastSlabStateRef.current = state;
     });
+    // In case this is a pop-out 3D view and the chosen plane's own pane hasn't moved since it
+    // mounted -- without this, broadcastSlabStateRef would stay null (showing nothing) until
+    // whichever window renders that pane happens to change its camera/VOI/slice next.
+    requestSlabDrivingStateRefresh();
 
     let frameId: number;
     function tick() {
@@ -561,6 +581,9 @@ export default function Viewport3D({ slotId, seriesInstanceUID, active, onActiva
       if (broadcastSeriesInstanceUID !== seriesInstanceUID) return;
       if (SLAB_SYNC_PLANES.some((p) => p.id === kind)) broadcastState[kind as SlabSyncPlane] = state;
     });
+    // Same reasoning as the slab-sync effect's own call above -- without it, a pop-out 3D view
+    // would show no slices at all until an MPR pane elsewhere happens to move.
+    requestSlabDrivingStateRefresh();
 
     (async () => {
       const sourceVolume = await getOrCreateVolumeForSeries(found.series);
@@ -642,6 +665,19 @@ export default function Viewport3D({ slotId, seriesInstanceUID, active, onActiva
     getOrCreateRenderingEngine().renderViewport(viewportId);
   }, [slicesOpacity, slicesOn, status, viewportId]);
 
+  // Re-windows the slice actors live whenever the shared window/level an MPR pane is showing for
+  // this series changes -- the actors themselves were windowed once at creation time (and the
+  // slices effect above only runs on slicesOn/series/viewport changes), so without this, changing
+  // W/L on an MPR pane after turning Slices on would leave the 3D slices showing stale contrast.
+  useEffect(() => {
+    if (!slicesOn || status !== 'ready') return;
+    for (const plane of SLAB_SYNC_PLANES) {
+      const entry = sliceActorsRef.current[plane.id];
+      if (entry) updateVolumeSliceWindow(entry, voiRange);
+    }
+    getOrCreateRenderingEngine().renderViewport(viewportId);
+  }, [voiRange?.lower, voiRange?.upper, slicesOn, status, viewportId]);
+
   // "See-through skin": a translucent outer-body surface built the same way the CT bone surface
   // below is (threshold -> labelmap -> polySeg marching-cubes surface), but relative-to-range
   // thresholded so it works on MRI too (see skinThreshold.ts) -- independent of renderMode, which
@@ -657,6 +693,7 @@ export default function Viewport3D({ slotId, seriesInstanceUID, active, onActiva
     const renderingEngine = getOrCreateRenderingEngine();
     let cancelled = false;
     let addedSegmentationId: string | null = null;
+    let unsubscribeRendered: (() => void) | undefined;
     setSkinStatus('building');
 
     (async () => {
@@ -666,12 +703,19 @@ export default function Viewport3D({ slotId, seriesInstanceUID, active, onActiva
         if (cancelled) return;
 
         const segmentationId = segmentationIdForVolume(labelmapVolumeId);
+        // showLabelmapAsSurface only *schedules* the polySeg labelmap->mesh conversion -- the
+        // vtk.js actor setSurfaceOpacity needs doesn't exist yet on the next line, so subscribe
+        // before triggering it and apply the opacity once it actually finishes (see
+        // onSurfaceRendered's own comment in segmentation.ts).
+        unsubscribeRendered = onSurfaceRendered(viewportId, segmentationId, () => {
+          setSurfaceOpacity(viewportId, segmentationId, SKIN_SEGMENT_INDEX, skinOpacityRef.current);
+          setSkinStatus('ready');
+          renderingEngine.renderViewport(viewportId);
+        });
         showLabelmapAsSurface(viewportId, segmentationId, labelmapVolumeId);
         setSegmentColor(viewportId, segmentationId, SKIN_SEGMENT_INDEX, SKIN_SURFACE_COLOR);
-        setSurfaceOpacity(viewportId, segmentationId, SKIN_SEGMENT_INDEX, skinOpacityRef.current);
         addedSegmentationId = segmentationId;
         skinSegmentationIdRef.current = segmentationId;
-        setSkinStatus('ready');
         renderingEngine.renderViewport(viewportId);
       } catch (err) {
         console.error('Failed to build skin surface', err);
@@ -681,6 +725,7 @@ export default function Viewport3D({ slotId, seriesInstanceUID, active, onActiva
 
     return () => {
       cancelled = true;
+      unsubscribeRendered?.();
       if (addedSegmentationId) {
         removeSegmentationFromViewport(viewportId, addedSegmentationId);
         skinSegmentationIdRef.current = null;
@@ -698,16 +743,27 @@ export default function Viewport3D({ slotId, seriesInstanceUID, active, onActiva
     getOrCreateRenderingEngine().renderViewport(viewportId);
   }, [skinOpacity, status, viewportId, skinStatus]);
 
+  // Shows/hides the raw volume render. Combines the explicit volumeVisible toggle (defaulted off
+  // by Slices/Skin so the current solid-block render doesn't sit in front of/around them -- see
+  // their button handlers below) with the CT-only Surface render mode, which also wants the
+  // volume hidden while it's showing just the bone mesh. Not gated on isCT: MRI has no renderMode
+  // control of its own (renderMode just stays 'volume' there), so this still works for it.
+  useEffect(() => {
+    if (status !== 'ready') return;
+    const renderingEngine = getOrCreateRenderingEngine();
+    const viewport = renderingEngine.getViewport(viewportId) as Types.IVolumeViewport | undefined;
+    if (!viewport) return;
+    setVolumeActorVisible(viewport, volumeVisible && renderMode !== 'surface');
+    renderingEngine.renderViewport(viewportId);
+  }, [volumeVisible, renderMode, status, viewportId]);
+
   useEffect(() => {
     if (status !== 'ready' || !found || !isCT) return;
     const renderingEngine = getOrCreateRenderingEngine();
-    const viewport = renderingEngine.getViewport(viewportId) as Types.IVolumeViewport | undefined;
     const sourceVolumeId = volumeIdForSeries(found.series.seriesInstanceUID);
     const labelmapVolumeId = boneLabelmapVolumeIdForVolume(sourceVolumeId);
     const segmentationId = segmentationIdForVolume(labelmapVolumeId);
     const wantsSurface = renderMode !== 'volume';
-
-    if (viewport) setVolumeActorVisible(viewport, renderMode !== 'surface');
 
     if (!wantsSurface) {
       if (boneSurfaceStatus !== 'idle') {
@@ -855,7 +911,16 @@ export default function Viewport3D({ slotId, seriesInstanceUID, active, onActiva
         <button
           type="button"
           className={slicesOn ? 'toggle-on' : ''}
-          onClick={() => setSlicesOn((v) => !v)}
+          onClick={() =>
+            setSlicesOn((v) => {
+              const next = !v;
+              // The raw volume (a solid block on MRI, since there's no Surface mode for it) would
+              // otherwise hide the slice planes inside it or bury them in noise -- default it out
+              // of the way when slices first turn on; the Volume button below brings it back.
+              if (next) setVolumeVisible(false);
+              return next;
+            })
+          }
           title="Show the axial, sagittal and coronal images as planes inside the 3D view, moving with their sliders"
         >
           Slices
@@ -863,10 +928,26 @@ export default function Viewport3D({ slotId, seriesInstanceUID, active, onActiva
         <button
           type="button"
           className={skinOn ? 'toggle-on' : ''}
-          onClick={() => setSkinOn((v) => !v)}
+          onClick={() =>
+            setSkinOn((v) => {
+              const next = !v;
+              // Same reasoning as Slices: a translucent skin wrapped around a solid, opaque
+              // volume just looks like the volume with a faint outline, not a see-through body.
+              if (next) setVolumeVisible(false);
+              return next;
+            })
+          }
           title="Show a translucent outer-body surface, thresholded relative to this scan's own intensity range -- works on MRI and CT alike"
         >
           Skin{skinStatus === 'building' ? '…' : ''}
+        </button>
+        <button
+          type="button"
+          className={volumeVisible ? 'toggle-on' : ''}
+          onClick={() => setVolumeVisible((v) => !v)}
+          title="Show or hide the raw volume render (automatically hidden when Slices or Skin turns on)"
+        >
+          Volume
         </button>
         <button
           type="button"

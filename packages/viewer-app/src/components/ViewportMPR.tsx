@@ -13,7 +13,7 @@ import { registerViewportControls } from '../cornerstone/activeViewportControls'
 import { computeEdgeOrientationLabels, type EdgeOrientationLabels } from '../cornerstone/orientationLabels';
 import { getPixelValueAtCanvasPos, type PixelReadout } from '../cornerstone/pixelValueReadout';
 import { computeScreenOffsetMm, type ScreenOffsetMm } from '../cornerstone/positionReadout';
-import { broadcastSlabDrivingState } from '../platform/popoutChannel';
+import { broadcastSlabDrivingState, listenForSlabDrivingStateRefreshRequests } from '../platform/popoutChannel';
 import { useViewerStore, findSeries } from '../state/store';
 import type { ViewportKind } from '../state/store';
 import { IconResetView } from './icons';
@@ -236,6 +236,11 @@ export default function ViewportMPR({ slotId, seriesInstanceUID, kind, active, o
         element.addEventListener(Enums.Events.CAMERA_MODIFIED, updateSlice);
         element.addEventListener(Enums.Events.VOI_MODIFIED, updateSlice);
 
+        // Re-broadcasts this pane's current state on request, so a 3D view in another window that
+        // just turned Slab Match or "Slices in 3D" on doesn't have to wait for this pane's camera/
+        // VOI/slice to actually change again before it has anything to show (see popoutChannel.ts).
+        const unsubscribeSlabRefreshRequests = listenForSlabDrivingStateRefreshRequests(updateSlice);
+
         // A native listener, not React's onMouseMove -- Cornerstone3D's own rendering/tools setup
         // on this element (independent of which tool, if any, is active) keeps React's synthetic
         // "move"-type pointer events (onMouseMove/onPointerMove specifically -- onClick,
@@ -271,6 +276,7 @@ export default function ViewportMPR({ slotId, seriesInstanceUID, kind, active, o
           element.removeEventListener(Enums.Events.VOI_MODIFIED, updateSlice);
           element.removeEventListener('mousemove', onPointerMove);
           element.removeEventListener('mouseleave', onPointerLeave);
+          unsubscribeSlabRefreshRequests();
           broadcastSlabDrivingState(kind, found.series.seriesInstanceUID, null);
           unregisterControls();
         };

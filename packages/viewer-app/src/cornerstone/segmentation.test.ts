@@ -6,9 +6,11 @@ const removeSegmentationRepresentations = vi.fn();
 const getSegmentation = vi.fn();
 const setSegmentIndexColor = vi.fn();
 const getEnabledElementByViewportId = vi.fn();
+const fakeEventTarget = new EventTarget();
 
 vi.mock('@cornerstonejs/core', () => ({
   getEnabledElementByViewportId,
+  eventTarget: fakeEventTarget,
 }));
 
 vi.mock('@cornerstonejs/tools', () => ({
@@ -19,7 +21,10 @@ vi.mock('@cornerstonejs/tools', () => ({
     state: { getSegmentation },
     config: { color: { setSegmentIndexColor } },
   },
-  Enums: { SegmentationRepresentations: { Labelmap: 'Labelmap', Contour: 'Contour', Surface: 'Surface' } },
+  Enums: {
+    SegmentationRepresentations: { Labelmap: 'Labelmap', Contour: 'Contour', Surface: 'Surface' },
+    Events: { SEGMENTATION_RENDERED: 'CORNERSTONE_TOOLS_SEGMENTATION_RENDERED' },
+  },
 }));
 
 const {
@@ -28,6 +33,7 @@ const {
   removeSegmentationFromViewport,
   setSegmentColor,
   setSurfaceOpacity,
+  onSurfaceRendered,
 } = await import('./segmentation');
 
 describe('segmentationIdForVolume', () => {
@@ -122,5 +128,36 @@ describe('setSurfaceOpacity', () => {
 
     getEnabledElementByViewportId.mockReturnValue({ viewport: { getActors: () => [] } });
     expect(() => setSurfaceOpacity('viewport-1', 'segmentation-a', 1, 0.2)).not.toThrow();
+  });
+});
+
+describe('onSurfaceRendered', () => {
+  function dispatchRendered(detail: { viewportId: string; segmentationId: string; type: string }) {
+    fakeEventTarget.dispatchEvent(
+      new CustomEvent('CORNERSTONE_TOOLS_SEGMENTATION_RENDERED', { detail }),
+    );
+  }
+
+  it('calls back only once this segmentation\'s surface actually finishes rendering in this viewport', () => {
+    const callback = vi.fn();
+    onSurfaceRendered('viewport-1', 'segmentation-a', callback);
+
+    dispatchRendered({ viewportId: 'viewport-2', segmentationId: 'segmentation-a', type: 'Surface' });
+    dispatchRendered({ viewportId: 'viewport-1', segmentationId: 'segmentation-b', type: 'Surface' });
+    dispatchRendered({ viewportId: 'viewport-1', segmentationId: 'segmentation-a', type: 'Labelmap' });
+    expect(callback).not.toHaveBeenCalled();
+
+    dispatchRendered({ viewportId: 'viewport-1', segmentationId: 'segmentation-a', type: 'Surface' });
+    expect(callback).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops listening once unsubscribed', () => {
+    const callback = vi.fn();
+    const unsubscribe = onSurfaceRendered('viewport-1', 'segmentation-a', callback);
+    unsubscribe();
+
+    dispatchRendered({ viewportId: 'viewport-1', segmentationId: 'segmentation-a', type: 'Surface' });
+
+    expect(callback).not.toHaveBeenCalled();
   });
 });

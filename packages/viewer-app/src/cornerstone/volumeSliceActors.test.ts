@@ -26,9 +26,8 @@ vi.mock('@kitware/vtk.js/Common/DataModel/Plane.js', () => ({
   default: { newInstance: () => planeInstance },
 }));
 
-const { createVolumeSliceActor, updateVolumeSlicePlane, setVolumeSliceOpacity } = await import(
-  './volumeSliceActors'
-);
+const { createVolumeSliceActor, updateVolumeSlicePlane, updateVolumeSliceWindow, setVolumeSliceOpacity } =
+  await import('./volumeSliceActors');
 
 function fakeImageData(range: [number, number]) {
   return {
@@ -73,6 +72,32 @@ describe('updateVolumeSlicePlane', () => {
 
     expect(setOrigin).toHaveBeenCalledWith([1, 2, 3]);
     expect(setNormal).toHaveBeenCalledWith([0, 0, 1]);
+  });
+});
+
+describe('updateVolumeSliceWindow', () => {
+  it('re-windows from a new voiRange, overriding what the actor was created with', () => {
+    const imageData = fakeImageData([0, 4000]);
+    const entry = createVolumeSliceActor(imageData as never, { lower: 0, upper: 100 });
+    setColorWindow.mockClear();
+    setColorLevel.mockClear();
+
+    updateVolumeSliceWindow(entry, { lower: 1000, upper: 2000 });
+
+    expect(setColorWindow).toHaveBeenCalledWith(1000);
+    expect(setColorLevel).toHaveBeenCalledWith(1500);
+  });
+
+  it('falls back to the stored imageData\'s own scalar range when voiRange is cleared', () => {
+    const imageData = fakeImageData([-500, 1500]);
+    const entry = createVolumeSliceActor(imageData as never, { lower: 0, upper: 100 });
+    setColorWindow.mockClear();
+    setColorLevel.mockClear();
+
+    updateVolumeSliceWindow(entry, undefined);
+
+    expect(setColorWindow).toHaveBeenCalledWith(2000);
+    expect(setColorLevel).toHaveBeenCalledWith(500);
   });
 });
 

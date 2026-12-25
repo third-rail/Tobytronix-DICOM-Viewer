@@ -7,6 +7,9 @@ import type vtkImageData from '@kitware/vtk.js/Common/DataModel/ImageData';
 export interface VolumeSliceActorEntry {
   actor: ReturnType<typeof vtkImageSlice.newInstance>;
   plane: ReturnType<typeof vtkPlane.newInstance>;
+  // Kept so updateVolumeSliceWindow can recompute the scalar-range fallback later -- the actor
+  // only stores the window/level numbers it was last given, not the data they were derived from.
+  imageData: vtkImageData;
 }
 
 /**
@@ -17,10 +20,10 @@ export interface VolumeSliceActorEntry {
  * plane moves, so this stays correct for a tilted series the same way Slab Match's clip planes do
  * (see volumeSlabSync.ts).
  *
- * Grayscale window/level is set once from `voiRange` (the same values the driving MPR pane is
- * showing, shared series-wide -- see state/store.ts's seriesViewMemory) so the slice reads the
- * same as the 2D pane it's tracking, falling back to the volume's own scalar range when no
- * window/level has been remembered yet (e.g. before any MPR pane has rendered this series).
+ * Grayscale window/level is set from `voiRange` (the same values the driving MPR pane is showing,
+ * shared series-wide -- see state/store.ts's seriesViewMemory) so the slice reads the same as the
+ * 2D pane it's tracking -- see updateVolumeSliceWindow for keeping that in sync with later W/L
+ * changes.
  */
 export function createVolumeSliceActor(
   imageData: vtkImageData,
@@ -33,14 +36,11 @@ export function createVolumeSliceActor(
 
   const actor = vtkImageSlice.newInstance();
   actor.setMapper(mapper);
+  actor.getProperty().setInterpolationTypeToLinear();
 
-  const [lo, hi] = voiRange ? [voiRange.lower, voiRange.upper] : imageData.getPointData().getScalars().getRange();
-  const property = actor.getProperty();
-  property.setColorWindow(hi - lo || 1);
-  property.setColorLevel((hi + lo) / 2);
-  property.setInterpolationTypeToLinear();
-
-  return { actor, plane };
+  const entry: VolumeSliceActorEntry = { actor, plane, imageData };
+  updateVolumeSliceWindow(entry, voiRange);
+  return entry;
 }
 
 /** Moves an existing slice actor's cut to a new position/orientation -- called every frame a
@@ -52,6 +52,25 @@ export function updateVolumeSlicePlane(
 ) {
   plane.setOrigin(origin);
   plane.setNormal(normal);
+}
+
+/**
+ * Re-windows a slice actor from `voiRange` -- the same window/level the driving MPR pane is
+ * showing right now -- falling back to the volume's own scalar range when no window/level has
+ * been remembered yet (e.g. before any MPR pane has rendered this series). Call this again
+ * whenever `voiRange` changes, not just once at creation, so turning Slices on and then adjusting
+ * window/level on an MPR pane keeps the 3D slice matching it.
+ */
+export function updateVolumeSliceWindow(
+  entry: VolumeSliceActorEntry,
+  voiRange: { lower: number; upper: number } | undefined,
+) {
+  const [lo, hi] = voiRange
+    ? [voiRange.lower, voiRange.upper]
+    : entry.imageData.getPointData().getScalars().getRange();
+  const property = entry.actor.getProperty();
+  property.setColorWindow(hi - lo || 1);
+  property.setColorLevel((hi + lo) / 2);
 }
 
 export function setVolumeSliceOpacity(actor: VolumeSliceActorEntry['actor'], opacity: number) {
