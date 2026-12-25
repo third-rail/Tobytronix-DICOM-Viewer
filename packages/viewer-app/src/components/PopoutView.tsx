@@ -2,6 +2,8 @@ import { lazy, Suspense, useEffect, useState } from 'react';
 import { requestSlotData, listenForStudiesClosed } from '../platform/popoutChannel';
 import { useViewerStore } from '../state/store';
 import type { ViewportKind } from '../state/store';
+import { VOI_CAPABLE_KINDS } from './toolbarShared';
+import PopoutToolbar from './PopoutToolbar';
 import Viewport2D from './Viewport2D';
 
 // Same reasoning as ViewportSlot: keep Cornerstone's volume-rendering code out of the bundle a
@@ -66,8 +68,13 @@ export default function PopoutView({ slotId }: { slotId: string }) {
   const noop = () => undefined;
   const commonProps = { slotId: 'popout', seriesInstanceUID: resolved.seriesInstanceUID, active: true, onActivate: noop };
 
+  // The 3D pane already has its own controls (rotation, Slab Match, slice/skin sliders); only the
+  // plain VOI-windowed panes (2D stack, each MPR plane) need the pop-out toolbar.
+  const showToolbar = VOI_CAPABLE_KINDS.includes(resolved.kind);
+
   return (
     <div className="popout-root">
+      {showToolbar && <PopoutToolbar slotId="popout" seriesInstanceUID={resolved.seriesInstanceUID} />}
       {resolved.kind === 'stack' && <Viewport2D {...commonProps} />}
       {resolved.kind === 'volume3d' && (
         <Suspense fallback={<div className="popout-message">Loading 3D renderer…</div>}>
