@@ -19,7 +19,7 @@ export default function PopoutView({ slotId }: { slotId: string }) {
 
   useEffect(() => {
     requestSlotData(slotId)
-      .then(({ kind, study, series }) => {
+      .then(({ kind, study, series, viewMemory }) => {
         // `series` carries imageIds requestSlotData just remapped into this window's own DICOM
         // file cache; `study` (as received) still has every series pointing at the main window's
         // original imageIds, which don't exist here. Storing `study` as-is would make lookups by
@@ -31,6 +31,15 @@ export default function PopoutView({ slotId }: { slotId: string }) {
           series: study.series.map((s) => (s.seriesInstanceUID === series.seriesInstanceUID ? series : s)),
         };
         addStudies([localStudy]);
+        // This window's own store starts with an empty seriesViewMemory -- without restoring it
+        // here, the popped-out viewport would reset to the volume's native window/level and first
+        // slice instead of matching what the main window's pane was showing the instant it was
+        // popped out.
+        if (viewMemory) {
+          useViewerStore
+            .getState()
+            .restoreSeriesViewMemory({ [series.seriesInstanceUID]: viewMemory }, [localStudy]);
+        }
         setResolved({ kind: kind as ViewportKind, seriesInstanceUID: series.seriesInstanceUID });
       })
       .catch((err) => setError(err.message));
