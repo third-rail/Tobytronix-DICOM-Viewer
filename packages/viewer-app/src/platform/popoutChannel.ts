@@ -1,5 +1,7 @@
 import cornerstoneDICOMImageLoader from '@cornerstonejs/dicom-image-loader';
+import type { Types } from '@cornerstonejs/core';
 import { useViewerStore, findSeries } from '../state/store';
+import type { ViewportKind } from '../state/store';
 import type { DicomInstance, DicomSeries, DicomStudy } from '../types/dicom';
 
 /**
@@ -27,8 +29,33 @@ interface StudiesClosedMessage {
   type: 'studies-closed';
 }
 
+export interface SlabDrivingState {
+  focalPoint: Types.Point3;
+  viewPlaneNormal: Types.Point3;
+  rawThicknessMm: number;
+}
+
+interface SlabDrivingStateMessage {
+  type: 'slab-driving-state';
+  kind: ViewportKind;
+  seriesInstanceUID: string;
+  state: SlabDrivingState | null;
+}
+
 function getChannel() {
   return new BroadcastChannel('dicom-viewer-popout');
+}
+
+// A popped-out 3D viewport runs in its own JS realm (own zustand store, own Cornerstone rendering
+// engine), so it never finds a same-window viewport for whichever MPR pane Slab Match is set to --
+// that pane, if it exists at all, is rendered by a *different* window. broadcastSlabDrivingState
+// below is how an MPR pane's live camera/slab-thickness reaches a Slab Match 3D view in another
+// window; this is a long-lived channel reused across many posts, since a pane's camera can change
+// every frame of a drag and opening/closing a BroadcastChannel per post would be wasteful.
+let broadcastChannel: BroadcastChannel | undefined;
+function getBroadcastChannel() {
+  broadcastChannel ??= getChannel();
+  return broadcastChannel;
 }
 
 /** Called once from the main window so it can answer pop-out windows' requests for slot data. */
@@ -111,6 +138,33 @@ export function listenForStudiesClosed(callback: () => void): () => void {
   const channel = getChannel();
   channel.onmessage = (event: MessageEvent<StudiesClosedMessage>) => {
     if (event.data?.type === 'studies-closed') callback();
+  };
+  return () => channel.close();
+}
+
+/** Called from an MPR pane, in whichever window currently renders it, on every camera/slab-
+ * thickness change -- so a Slab Match 3D view in a different window can track it even though it
+ * has no access to this window's rendering engine or store. `state: null` means this pane no
+ * longer has a usable camera (e.g. it just unmounted or its volume isn't ready yet). */
+export function broadcastSlabDrivingState(
+  kind: ViewportKind,
+  seriesInstanceUID: string,
+  state: SlabDrivingState | null,
+) {
+  const message: SlabDrivingStateMessage = { type: 'slab-driving-state', kind, seriesInstanceUID, state };
+  getBroadcastChannel().postMessage(message);
+}
+
+/** Called from a 3D viewport to receive other windows' MPR panes' live slab-driving state, as a
+ * fallback for when Slab Match's chosen plane has no matching pane in this window's own
+ * rendering engine. */
+export function subscribeToSlabDrivingState(
+  onUpdate: (kind: ViewportKind, seriesInstanceUID: string, state: SlabDrivingState | null) => void,
+): () => void {
+  const channel = getChannel();
+  channel.onmessage = (event: MessageEvent<SlabDrivingStateMessage>) => {
+    if (event.data?.type !== 'slab-driving-state') return;
+    onUpdate(event.data.kind, event.data.seriesInstanceUID, event.data.state);
   };
   return () => channel.close();
 }

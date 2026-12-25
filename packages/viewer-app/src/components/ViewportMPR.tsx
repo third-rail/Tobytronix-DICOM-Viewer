@@ -13,6 +13,7 @@ import { registerViewportControls } from '../cornerstone/activeViewportControls'
 import { computeEdgeOrientationLabels, type EdgeOrientationLabels } from '../cornerstone/orientationLabels';
 import { getPixelValueAtCanvasPos, type PixelReadout } from '../cornerstone/pixelValueReadout';
 import { computeScreenOffsetMm, type ScreenOffsetMm } from '../cornerstone/positionReadout';
+import { broadcastSlabDrivingState } from '../platform/popoutChannel';
 import { useViewerStore, findSeries } from '../state/store';
 import type { ViewportKind } from '../state/store';
 import { IconResetView } from './icons';
@@ -202,11 +203,12 @@ export default function ViewportMPR({ slotId, seriesInstanceUID, kind, active, o
           scroll: (delta) => scrollNative(viewport, delta),
         });
         const updateSlice = () => {
+          const camera = viewport.getCamera();
           setSliceInfo({
             index: viewport.getSliceIndex() + 1,
             count: volume.dimensions?.[DIMENSION_INDEX_BY_KIND[kind]] ?? volume.numFrames ?? 0,
           });
-          setEdgeLabels(computeEdgeOrientationLabels(viewport.getCamera()));
+          setEdgeLabels(computeEdgeOrientationLabels(camera));
           useViewerStore.getState().rememberSeriesView(found.series.seriesInstanceUID, kind, {
             voiRange: viewport.getProperties()?.voiRange,
             sliceIndex: viewport.getSliceIndex(),
@@ -219,6 +221,17 @@ export default function ViewportMPR({ slotId, seriesInstanceUID, kind, active, o
             setSlabInfo({ label: BLEND_MODE_LABEL[blendMode] ?? 'Blend', thicknessMm });
           } else {
             setSlabInfo(null);
+          }
+
+          // A Slab Match 3D view driven by this pane may be rendered in a different window (see
+          // popoutChannel.ts) -- this is how its live camera/slab-thickness reaches that window,
+          // since a pop-out has no access to this window's rendering engine or store.
+          if (camera.focalPoint && camera.viewPlaneNormal) {
+            broadcastSlabDrivingState(kind, found.series.seriesInstanceUID, {
+              focalPoint: camera.focalPoint,
+              viewPlaneNormal: camera.viewPlaneNormal,
+              rawThicknessMm: thicknessMm,
+            });
           }
         };
         updateSlice();
@@ -261,6 +274,7 @@ export default function ViewportMPR({ slotId, seriesInstanceUID, kind, active, o
           element.removeEventListener(Enums.Events.VOI_MODIFIED, updateSlice);
           element.removeEventListener('mousemove', onPointerMove);
           element.removeEventListener('mouseleave', onPointerLeave);
+          broadcastSlabDrivingState(kind, found.series.seriesInstanceUID, null);
           unregisterControls();
         };
       } catch (err) {

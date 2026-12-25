@@ -17,6 +17,7 @@ import {
 } from '../cornerstone/volumeSlabSync';
 import { getOrbitAxes, orbitCamera } from '../cornerstone/volumeRotation';
 import { registerViewportControls } from '../cornerstone/activeViewportControls';
+import { subscribeToSlabDrivingState, type SlabDrivingState } from '../platform/popoutChannel';
 import { useViewerStore, findSeries } from '../state/store';
 import type { ViewportKind } from '../state/store';
 import { IconResetView } from './icons';
@@ -154,6 +155,13 @@ export default function Viewport3D({ slotId, seriesInstanceUID, active, onActiva
   const lastSlabStateRef = useRef<{ focalPoint: Types.Point3; viewPlaneNormal: Types.Point3; rawThicknessMm: number } | null>(
     null,
   );
+  // The chosen plane's latest camera/slab-thickness as broadcast by whichever window actually
+  // renders that MPR pane (see popoutChannel.ts) -- this window's own useViewerStore/rendering
+  // engine lookup in tick() below finds nothing when that pane lives in a *different* window (a
+  // popped-out 3D viewport has no MPR panes of its own), so this is the fallback for that case.
+  // Unused, but harmless, in the ordinary same-window case, where the local lookup already finds
+  // the pane directly and this is never consulted.
+  const broadcastSlabStateRef = useRef<SlabDrivingState | null>(null);
   const [movieOn, setMovieOn] = useState(false);
   const [movieOpen, setMovieOpen] = useState(false);
   const [movieAxis, setMovieAxis] = useState<MovieAxis>(DEFAULT_MOVIE_AXIS);
@@ -389,6 +397,17 @@ export default function Viewport3D({ slotId, seriesInstanceUID, active, onActiva
     const element = elementRef.current;
     element?.addEventListener(Enums.Events.CAMERA_MODIFIED, restoreSlabPlanesAfterOwnCameraChange);
 
+    // A pop-out window has no access to any other window's useViewerStore/rendering engine, so
+    // the local slot lookup below can never find a driving pane that's actually rendered in the
+    // main window (or another pop-out). This is the cross-window fallback: whichever window does
+    // render the chosen plane broadcasts its camera/thickness (see ViewportMPR.tsx), and this
+    // keeps the latest one matching our plane/series in a ref for tick() to read.
+    broadcastSlabStateRef.current = null;
+    const unsubscribeBroadcast = subscribeToSlabDrivingState((kind, broadcastSeriesInstanceUID, state) => {
+      if (kind !== slabSyncPlane || broadcastSeriesInstanceUID !== seriesInstanceUID) return;
+      broadcastSlabStateRef.current = state;
+    });
+
     let frameId: number;
     function tick() {
       if (!viewport) return;
@@ -403,23 +422,32 @@ export default function Viewport3D({ slotId, seriesInstanceUID, active, onActiva
         : undefined;
       const camera = drivingViewport?.getCamera();
 
-      if (drivingViewport && camera?.focalPoint && camera.viewPlaneNormal) {
-        const rawThicknessMm = drivingViewport.getSlabThickness();
+      // Prefer this window's own live viewport when the driving pane is rendered here; fall back
+      // to the latest cross-window broadcast (e.g. a popped-out 3D viewport, whose chosen plane's
+      // pane lives in the main window) only when there's no local match.
+      const focalPoint = camera?.focalPoint ?? broadcastSlabStateRef.current?.focalPoint;
+      const viewPlaneNormal = camera?.viewPlaneNormal ?? broadcastSlabStateRef.current?.viewPlaneNormal;
+      const rawThicknessMm = drivingViewport
+        ? drivingViewport.getSlabThickness()
+        : broadcastSlabStateRef.current?.rawThicknessMm;
+
+      if (focalPoint && viewPlaneNormal && rawThicknessMm !== undefined) {
         const last = lastSlabStateRef.current;
         const unchanged =
           !!last &&
           last.rawThicknessMm === rawThicknessMm &&
-          pointEquals(last.focalPoint, camera.focalPoint) &&
-          pointEquals(last.viewPlaneNormal, camera.viewPlaneNormal);
+          pointEquals(last.focalPoint, focalPoint) &&
+          pointEquals(last.viewPlaneNormal, viewPlaneNormal);
         if (!unchanged) {
           setSlabThicknessMm(effectiveSlabThicknessMm(rawThicknessMm));
-          const pair = buildSlabPlanes(camera.focalPoint, camera.viewPlaneNormal, rawThicknessMm);
+          const pair = buildSlabPlanes(focalPoint, viewPlaneNormal, rawThicknessMm);
           slabPlanesRef.current = applySlabClippingPlanes(viewport, pair, slabPlanesRef.current);
           renderingEngine.renderViewport(viewportId);
-          lastSlabStateRef.current = { focalPoint: camera.focalPoint, viewPlaneNormal: camera.viewPlaneNormal, rawThicknessMm };
+          lastSlabStateRef.current = { focalPoint, viewPlaneNormal, rawThicknessMm };
         }
       } else {
-        // The chosen plane's pane isn't present (e.g. a layout without all three MPR panes) --
+        // The chosen plane's pane isn't present locally or via broadcast (e.g. a layout without
+        // all three MPR panes, and no other window currently rendering that plane either) --
         // nothing to match against, so leave the volume unclipped rather than guess.
         setSlabThicknessMm(null);
         lastSlabStateRef.current = null;
@@ -436,6 +464,8 @@ export default function Viewport3D({ slotId, seriesInstanceUID, active, onActiva
     return () => {
       cancelAnimationFrame(frameId);
       element?.removeEventListener(Enums.Events.CAMERA_MODIFIED, restoreSlabPlanesAfterOwnCameraChange);
+      unsubscribeBroadcast();
+      broadcastSlabStateRef.current = null;
       clearSlabClippingPlanes(viewport, slabPlanesRef.current);
       slabPlanesRef.current = [];
       lastSlabStateRef.current = null;
