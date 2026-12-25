@@ -39,28 +39,17 @@ const LABEL_BY_KIND: Record<Props['kind'], string> = {
   'mpr-coronal': 'CORONAL',
 };
 
-// Cornerstone3D volume dimensions are [columns, rows, slices] in IJK order, where I/columns runs
-// along the row direction cosines (left-right for an axial acquisition), J/rows along the column
-// direction cosines (anterior-posterior), and K/slices along the stacking normal
-// (superior-inferior). So each reformatted plane's own slice count is a different dimension --
-// using volume.numFrames (really just dimensions[2], the axial count) for every plane is wrong,
-// and is why sagittal/coronal showed a slice index far larger than their displayed "total".
-const DIMENSION_INDEX_BY_KIND: Record<Props['kind'], 0 | 1 | 2> = {
-  'mpr-sagittal': 0,
-  'mpr-coronal': 1,
-  'mpr-axial': 2,
-};
-
 // viewport.scroll() (the method) always steps by this viewport's *current* slab thickness -- even
 // its near-invisible 0.05mm default -- not by one native slice. That's fine while no Crosshairs
 // square handle has set a real thickness (the step then equals native spacing anyway), but once
-// one has, the step balloons while this file's own "count" display (volume.dimensions) stays the
-// native per-voxel total, so the two drift apart: the shown index collapses toward 0 while count
-// stays e.g. 512 (see SliceScrubber). csUtils.scroll() -- what Cornerstone3D's own wheel-scroll
-// tool and cine player already use -- steps by native slice spacing by default, so routing every
-// slider/reset/remembered-slice move through this keeps them all in the same units as count,
-// regardless of slab thickness. (Its TS signature is typed for IViewport | IVideoViewport, which a
-// concrete VolumeViewport doesn't structurally satisfy despite implementing it -- hence the cast.)
+// one has, the step balloons while this file's own "count" display (viewport.getNumberOfSlices())
+// stays the native per-slice total, so the two drift apart: the shown index collapses toward 0
+// while count stays e.g. 512 (see SliceScrubber). csUtils.scroll() -- what Cornerstone3D's own
+// wheel-scroll tool and cine player already use -- steps by native slice spacing by default, so
+// routing every slider/reset/remembered-slice move through this keeps them all in the same units
+// as count, regardless of slab thickness. (Its TS signature is typed for IViewport |
+// IVideoViewport, which a concrete VolumeViewport doesn't structurally satisfy despite
+// implementing it -- hence the cast.)
 function scrollNative(viewport: Types.IVolumeViewport, delta: number) {
   csUtils.scroll(viewport as unknown as Types.IViewport, { delta });
 }
@@ -206,7 +195,15 @@ export default function ViewportMPR({ slotId, seriesInstanceUID, kind, active, o
           const camera = viewport.getCamera();
           setSliceInfo({
             index: viewport.getSliceIndex() + 1,
-            count: volume.dimensions?.[DIMENSION_INDEX_BY_KIND[kind]] ?? volume.numFrames ?? 0,
+            // The volume's own IJK dimensions don't tell us this pane's own slice count -- they're
+            // only correct for an axial-acquisition volume, where IJK already lines up with
+            // L-R/A-P/S-I; a sagittal or coronal acquisition permutes those axes, and even a
+            // matching axis's raw dimension can be off by one from the actual number of
+            // reformattable positions on a tilted scan. getNumberOfSlices() is Cornerstone3D's own
+            // count of this pane's distinct positions along its current reformatting normal --
+            // computed from the same slice-range geometry getSliceIndex() uses, so the two always
+            // stay in bounds together, however the volume was acquired or tilted.
+            count: viewport.getNumberOfSlices() ?? volume.numFrames ?? 0,
           });
           setEdgeLabels(computeEdgeOrientationLabels(camera));
           useViewerStore.getState().rememberSeriesView(found.series.seriesInstanceUID, kind, {
