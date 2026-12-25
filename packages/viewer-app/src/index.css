@@ -1119,10 +1119,19 @@ body.resizing-panel {
   width: 100vw;
   background: #000;
   display: flex;
+  flex-direction: column;
 }
 
 .popout-root .viewport-pane {
   flex: 1;
+  min-height: 0;
+}
+
+/* Only the two groups a pop-out actually needs (view tools, window presets/invert) -- no
+   file/layout/export/panel groups, so it doesn't need the main toolbar's flex-wrap room. */
+.popout-toolbar {
+  flex-wrap: nowrap;
+  flex-shrink: 0;
 }
 
 .popout-message {
