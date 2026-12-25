@@ -13,6 +13,7 @@ import { registerViewportControls } from '../cornerstone/activeViewportControls'
 import { computeEdgeOrientationLabels, type EdgeOrientationLabels } from '../cornerstone/orientationLabels';
 import { getPixelValueAtCanvasPos, type PixelReadout } from '../cornerstone/pixelValueReadout';
 import { computeScreenOffsetMm, type ScreenOffsetMm } from '../cornerstone/positionReadout';
+import { computeDimensionIndexByKind } from '../cornerstone/dimensionIndexByKind';
 import { broadcastSlabDrivingState } from '../platform/popoutChannel';
 import { useViewerStore, findSeries } from '../state/store';
 import type { ViewportKind } from '../state/store';
@@ -37,18 +38,6 @@ const LABEL_BY_KIND: Record<Props['kind'], string> = {
   'mpr-axial': 'AXIAL',
   'mpr-sagittal': 'SAGITTAL',
   'mpr-coronal': 'CORONAL',
-};
-
-// Cornerstone3D volume dimensions are [columns, rows, slices] in IJK order, where I/columns runs
-// along the row direction cosines (left-right for an axial acquisition), J/rows along the column
-// direction cosines (anterior-posterior), and K/slices along the stacking normal
-// (superior-inferior). So each reformatted plane's own slice count is a different dimension --
-// using volume.numFrames (really just dimensions[2], the axial count) for every plane is wrong,
-// and is why sagittal/coronal showed a slice index far larger than their displayed "total".
-const DIMENSION_INDEX_BY_KIND: Record<Props['kind'], 0 | 1 | 2> = {
-  'mpr-sagittal': 0,
-  'mpr-coronal': 1,
-  'mpr-axial': 2,
 };
 
 // viewport.scroll() (the method) always steps by this viewport's *current* slab thickness -- even
@@ -167,6 +156,8 @@ export default function ViewportMPR({ slotId, seriesInstanceUID, kind, active, o
         if (cancelled) return;
         setVolumeProgress(null);
 
+        const dimensionIndexByKind = computeDimensionIndexByKind(volume.direction);
+
         const toolGroup = cornerstoneTools.ToolGroupManager.getToolGroup(MPR_TOOL_GROUP_ID);
         if (toolGroup && !toolGroup.getViewportIds().includes(viewportId)) {
           toolGroup.addViewport(viewportId, renderingEngine.id);
@@ -206,7 +197,7 @@ export default function ViewportMPR({ slotId, seriesInstanceUID, kind, active, o
           const camera = viewport.getCamera();
           setSliceInfo({
             index: viewport.getSliceIndex() + 1,
-            count: volume.dimensions?.[DIMENSION_INDEX_BY_KIND[kind]] ?? volume.numFrames ?? 0,
+            count: volume.dimensions?.[dimensionIndexByKind[kind]] ?? volume.numFrames ?? 0,
           });
           setEdgeLabels(computeEdgeOrientationLabels(camera));
           useViewerStore.getState().rememberSeriesView(found.series.seriesInstanceUID, kind, {
