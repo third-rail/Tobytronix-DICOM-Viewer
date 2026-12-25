@@ -121,6 +121,10 @@ interface ViewerState {
   rightPanelOpen: boolean;
   leftPanelWidth: number;
   rightPanelWidth: number;
+  /** Whether the hover readout (brightness + position under the cursor) is shown on MPR panes --
+   * a display toggle, not a tool, so it's independent of primaryTool and persists across tool
+   * switches, the same way Crosshairs' own on/off state works. */
+  readoutEnabled: boolean;
 
   measurements: Measurement[];
 
@@ -150,6 +154,7 @@ interface ViewerState {
   setPrimaryTool: (tool: PrimaryToolName) => void;
   toggleLeftPanel: () => void;
   toggleRightPanel: () => void;
+  toggleReadout: () => void;
   setLeftPanelWidth: (width: number) => void;
   setRightPanelWidth: (width: number) => void;
 
@@ -192,6 +197,7 @@ export const useViewerStore = create<ViewerState>((set, get) => ({
   rightPanelOpen: true,
   leftPanelWidth: loadStoredPanelWidths().left,
   rightPanelWidth: loadStoredPanelWidths().right,
+  readoutEnabled: true,
 
   measurements: [],
 
@@ -272,6 +278,7 @@ export const useViewerStore = create<ViewerState>((set, get) => ({
   setPrimaryTool: (tool) => set({ primaryTool: tool }),
   toggleLeftPanel: () => set((s) => ({ leftPanelOpen: !s.leftPanelOpen })),
   toggleRightPanel: () => set((s) => ({ rightPanelOpen: !s.rightPanelOpen })),
+  toggleReadout: () => set((s) => ({ readoutEnabled: !s.readoutEnabled })),
 
   setLeftPanelWidth: (width) =>
     set((s) => {

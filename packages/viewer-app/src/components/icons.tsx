@@ -188,3 +188,12 @@ export function IconInvert() {
     </svg>
   );
 }
+
+export function IconReadout() {
+  return (
+    <svg {...base}>
+      <path d="M12 3v4M12 17v4M3 12h4M17 12h4" />
+      <circle cx="12" cy="12" r="2.5" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}

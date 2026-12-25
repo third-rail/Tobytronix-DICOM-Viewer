@@ -45,6 +45,7 @@ export default function Viewport2D({ slotId, seriesInstanceUID, active, onActiva
   const [isCinePlaying, setCinePlaying] = useState(false);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [pixelReadout, setPixelReadout] = useState<number | null>(null);
+  const readoutEnabled = useViewerStore((s) => s.readoutEnabled);
   const viewportRef = useRef<Types.IStackViewport | null>(null);
   // The image's own native window/level, captured once right after it loads and before any
   // remembered view is applied -- what "reset" restores, as distinct from the last-used view.
@@ -215,7 +216,7 @@ export default function Viewport2D({ slotId, seriesInstanceUID, active, onActiva
         study={found.study}
         series={found.series}
         overlay={overlay}
-        pixelReadout={pixelReadout}
+        pixelReadout={readoutEnabled ? pixelReadout : null}
         isInverted={isInverted}
         onResetView={handleResetView}
       />
@@ -283,7 +284,7 @@ function ViewportOverlay({
           WL {overlay.wc} / {overlay.ww}
         </div>
         <div>Zoom {overlay.zoom}%</div>
-        {pixelReadout !== null && <div>Value {Math.round(pixelReadout)}</div>}
+        {pixelReadout !== null && <div>Brightness {Math.round(pixelReadout)}</div>}
       </div>
       {overlay.scaleBar && (
         <div className="overlay-corner bottom-right">

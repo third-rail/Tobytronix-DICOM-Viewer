@@ -5,6 +5,7 @@ export interface PixelReadout {
   i: number;
   j: number;
   k: number;
+  worldPos: Types.Point3;
 }
 
 /**
@@ -49,5 +50,5 @@ export function getPixelValueAtCanvasPos(
   const value = voxelManager.getAtIJK(i, j, k);
   if (value === undefined || value === null) return null;
 
-  return { value: Array.isArray(value) ? value[0] : (value as number), i, j, k };
+  return { value: Array.isArray(value) ? value[0] : (value as number), i, j, k, worldPos };
 }

@@ -25,6 +25,7 @@ import {
   IconPan,
   IconPanelLeft,
   IconPanelRight,
+  IconReadout,
   IconWindowLevel,
   IconZoom,
 } from './icons';
@@ -134,6 +135,8 @@ export default function Toolbar() {
   const windowPresets = windowPresetsForModality(activeModality);
   const invertedSlotIds = useViewerStore((s) => s.invertedSlotIds);
   const isActiveInverted = !!activeSlotId && (invertedSlotIds[activeSlotId] ?? false);
+  const readoutEnabled = useViewerStore((s) => s.readoutEnabled);
+  const toggleReadout = useViewerStore((s) => s.toggleReadout);
 
   // Crosshairs is the only toolbar tool that's a real on/off toggle rather than a straight pick
   // from the list -- every other tool is "radio button" style (picking one always just makes it
@@ -208,6 +211,13 @@ export default function Toolbar() {
             />
           );
         })}
+        <ToolButton
+          icon={<IconReadout />}
+          label="Readout"
+          active={readoutEnabled}
+          onClick={toggleReadout}
+          title="Toggle the brightness and position readout on MPR panes"
+        />
       </div>
 
       <div className="toolbar-group toolbar-group-measure" role="group" aria-label="Measurement tools">
