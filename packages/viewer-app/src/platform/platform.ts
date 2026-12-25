@@ -1,5 +1,12 @@
 /** Thin abstraction so the UI doesn't need to know whether it's running inside Electron or a plain browser tab. */
 
+export interface ElectronRecentEntry {
+  path: string;
+  kind: 'file' | 'folder';
+  label: string;
+  openedAt: number;
+}
+
 export interface ElectronBridge {
   openFiles(): Promise<{ name: string; data: Uint8Array }[]>;
   openFolder(): Promise<{ name: string; relativePath: string; data: Uint8Array }[]>;
@@ -9,6 +16,14 @@ export interface ElectronBridge {
   onMenuCloseStudy(callback: () => void): void;
   onOpenPath(callback: (file: { name: string; data: Uint8Array }) => void): void;
   onOpenFiles(callback: (files: { name: string; data: Uint8Array }[]) => void): void;
+  /** The desktop app's own recently-opened files/folders -- already shown under File > Open
+   *  Recent; these three let the empty-state screen offer the same list (with full paths, which a
+   *  browser page is never given) without duplicating the main process's storage. */
+  listRecents(): Promise<ElectronRecentEntry[]>;
+  /** Resolves to the re-read files, or null if the path could no longer be found/read (moved,
+   *  renamed, or deleted since it was remembered). */
+  openRecent(path: string): Promise<{ name: string; data: Uint8Array }[] | null>;
+  removeRecent(path: string): Promise<void>;
 }
 
 declare global {

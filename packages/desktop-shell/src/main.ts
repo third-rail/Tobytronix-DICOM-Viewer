@@ -287,6 +287,35 @@ function registerIpcHandlers() {
     return readFilesRecursively(result.filePaths[0]);
   });
 
+  // These three back the empty-state screen's own recent-scans list (in the renderer), reusing
+  // the same recents.json the File > Open Recent menu already reads/writes -- so a scan reopened
+  // from either place updates the other consistently, and nothing is duplicated.
+  ipcMain.handle('dicomViewer:listRecents', () => loadRecents());
+
+  ipcMain.handle('dicomViewer:openRecent', async (_event, entryPath: string) => {
+    const entries = await loadRecents();
+    const entry = entries.find((e) => e.path === entryPath);
+    if (!entry) return null;
+    try {
+      const files =
+        entry.kind === 'folder'
+          ? await readFilesRecursively(entry.path)
+          : [{ name: path.basename(entry.path), data: new Uint8Array(await fs.readFile(entry.path)) }];
+      await addRecent(entry.path, entry.kind);
+      await buildMenu();
+      return files;
+    } catch {
+      await removeRecent(entry.path);
+      await buildMenu();
+      return null;
+    }
+  });
+
+  ipcMain.handle('dicomViewer:removeRecent', async (_event, entryPath: string) => {
+    await removeRecent(entryPath);
+    await buildMenu();
+  });
+
   ipcMain.on('dicomViewer:popoutViewport', (_event, slotId: string) => {
     if (popoutWindows.has(slotId)) {
       popoutWindows.get(slotId)?.focus();

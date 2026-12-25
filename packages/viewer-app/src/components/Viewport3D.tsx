@@ -36,7 +36,7 @@ import {
   setVolumeSliceOpacity,
   type VolumeSliceActorEntry,
 } from '../cornerstone/volumeSliceActors';
-import { getOrbitAxes, orbitCamera } from '../cornerstone/volumeRotation';
+import { getOrbitAxes, orbitCamera, tumbleWeights } from '../cornerstone/volumeRotation';
 import { registerViewportControls } from '../cornerstone/activeViewportControls';
 import {
   subscribeToSlabDrivingState,
@@ -371,11 +371,11 @@ export default function Viewport3D({ slotId, seriesInstanceUID, active, onActiva
         } else if (movieAxisRef.current === 'tilt') {
           orbitCamera(viewport, center, axes.right, step);
         } else {
-          // Tumble: spin around both axes at once, each scaled by a slowly, independently
-          // drifting weight -- the orientation keeps wandering instead of settling into a single
-          // repeating loop, which is what "spin around globally" asks for.
-          const upWeight = Math.cos(elapsedSeconds * 0.5);
-          const rightWeight = Math.sin(elapsedSeconds * 0.33);
+          // Tumble: spin around both axes at once, blended by weights that keep the orientation
+          // wandering instead of settling into a single repeating loop, which is what "spin
+          // around globally" asks for -- see tumbleWeights' own comment for why the blend can't
+          // just be two independent sinusoids (that combination can stop and reverse).
+          const { upWeight, rightWeight } = tumbleWeights(elapsedSeconds);
           orbitCamera(viewport, center, axes.up, step * upWeight);
           orbitCamera(viewport, center, axes.right, step * rightWeight);
         }

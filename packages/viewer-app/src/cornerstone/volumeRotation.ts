@@ -58,6 +58,28 @@ export function getOrbitAxes(camera: Types.ICamera): OrbitAxes {
   return { up, right };
 }
 
+const TUMBLE_BASE_RATE = 0.5;
+const TUMBLE_RATE_VARIATION = 0.2;
+const TUMBLE_RATE_MODULATION_HZ = 0.13;
+
+/**
+ * Returns the up/right blend weights for Tumble movie playback at `elapsedSeconds`. Blending two
+ * independent, unrelated sinusoids (e.g. cos(0.5t) and sin(0.33t)) lets their zero crossings
+ * nearly coincide: the combined rotation speed then collapses toward zero and the weights flip
+ * sign together right after, which looks like the model stopping and reversing. Deriving both
+ * weights from a single continuously-advancing angle instead keeps upWeight^2 + rightWeight^2
+ * equal to 1 at every instant -- only the mix between the up and right axes drifts, never the
+ * overall speed. The angle's own rate of advance is itself modulated (staying strictly positive)
+ * so the mix still wanders instead of precessing at one fixed rate.
+ */
+export function tumbleWeights(elapsedSeconds: number): { upWeight: number; rightWeight: number } {
+  const angle =
+    TUMBLE_BASE_RATE * elapsedSeconds -
+    (TUMBLE_RATE_VARIATION / TUMBLE_RATE_MODULATION_HZ) *
+      (Math.cos(TUMBLE_RATE_MODULATION_HZ * elapsedSeconds) - 1);
+  return { upWeight: Math.cos(angle), rightWeight: Math.sin(angle) };
+}
+
 /**
  * Rotates a volume viewport's camera by `angleRad` around `axis`, orbiting `center` (typically the
  * volume's center, i.e. the camera's own focal point) rather than the camera's position -- so the
