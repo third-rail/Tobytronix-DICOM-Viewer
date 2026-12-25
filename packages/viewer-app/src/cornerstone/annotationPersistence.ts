@@ -102,7 +102,11 @@ export function restoreAnnotations(entries: SerializedAnnotationEntry[], studies
     const annotation = {
       annotationUID: entry.annotationUID,
       highlighted: false,
-      invalidated: false,
+      // `data.cachedStats` is keyed by a target id (an imageId/volumeId) that's regenerated fresh
+      // on every reload -- the saved value is kept (it's still the right number), but `invalidated:
+      // true` tells Cornerstone's own rendering code to recompute it against this reload's actual
+      // target id rather than trust the restored object's now-stale key.
+      invalidated: true,
       isLocked: false,
       isVisible: true,
       metadata,
