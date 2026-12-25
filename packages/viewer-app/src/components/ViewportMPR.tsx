@@ -4,7 +4,11 @@ import * as cornerstoneTools from '@cornerstonejs/tools';
 import { ensureCornerstoneInitialized } from '../cornerstone/init';
 import { getOrCreateRenderingEngine } from '../cornerstone/renderingEngine';
 import { getOrCreateVolumeForSeries, volumeIdForSeries } from '../cornerstone/volumes';
-import { MPR_TOOL_GROUP_ID, setCrosshairsSlabBlendModeForModality } from '../cornerstone/toolGroups';
+import {
+  MPR_TOOL_GROUP_ID,
+  REFERENCE_LINE_COLOR_BY_KIND,
+  setCrosshairsSlabBlendModeForModality,
+} from '../cornerstone/toolGroups';
 import { registerViewportControls } from '../cornerstone/activeViewportControls';
 import { computeEdgeOrientationLabels, type EdgeOrientationLabels } from '../cornerstone/orientationLabels';
 import { getPixelValueAtCanvasPos } from '../cornerstone/pixelValueReadout';
@@ -285,7 +289,7 @@ export default function ViewportMPR({ slotId, seriesInstanceUID, kind, active, o
           {isInverted && <div className="inverted-badge">INVERTED</div>}
         </div>
         <div className="overlay-corner top-right">
-          <div>{LABEL_BY_KIND[kind]}</div>
+          <div style={{ color: REFERENCE_LINE_COLOR_BY_KIND[kind] }}>{LABEL_BY_KIND[kind]}</div>
           {sliceInfo.count > 0 && (
             <div>
               {sliceInfo.index}/{sliceInfo.count}
