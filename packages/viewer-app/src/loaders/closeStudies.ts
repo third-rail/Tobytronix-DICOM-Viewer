@@ -6,6 +6,7 @@ import { clearVolumeCache } from '../cornerstone/volumes';
 import { clearThumbnailCache } from './thumbnail';
 import { useViewerStore } from '../state/store';
 import { notifyStudiesClosed } from '../platform/popoutChannel';
+import { flushPersistScanState } from '../platform/scanStateSync';
 
 /**
  * Unloads the current dataset so another can be opened without restarting the app.
@@ -17,6 +18,12 @@ import { notifyStudiesClosed } from '../platform/popoutChannel';
  * an old imageId would be silently served for a completely different file in the next study.
  */
 export function closeAllStudies() {
+  // Best-effort: whatever window/level, slice, or measurement change happened in the last second
+  // (schedulePersistScanState's debounce window) might not have reached IndexedDB yet -- flush it
+  // now so closing doesn't race the save and lose it. Not awaited: closeAllStudies() has always
+  // been synchronous, and the save completing a tick after the UI resets is harmless.
+  void flushPersistScanState();
+
   // Pop-out windows hold their own independent copy of the data and otherwise have no way to
   // learn the main window moved on — tell them before tearing anything down here.
   notifyStudiesClosed();
@@ -38,17 +45,22 @@ export function closeAllStudies() {
 /**
  * Entry point every UI trigger (toolbar button, File menu, Ctrl+W) should call instead of
  * closeAllStudies() directly. Confirms first only when there's something a user could actually
- * lose: unexported measurements. The loaded images themselves aren't worth a prompt over — they're
- * just a re-open of the same files — but a measurement with no export has no other copy anywhere.
+ * lose: unexported measurements that won't come back on their own. The loaded images themselves
+ * aren't worth a prompt over — they're just a re-open of the same files.
+ *
+ * When this scan was opened via a remembered history entry (see platform/scanHistory.ts),
+ * measurements and window/level are saved there and come back automatically on Reopen, so there's
+ * nothing to warn about. Everywhere else (Electron, a browser without the File System Access API,
+ * a plain <input> picker) nothing is saved, and closing really does discard them for good.
  *
  * `confirm` is injectable (defaulting to the real window.confirm) purely so this gating logic is
  * unit-testable without a DOM environment; callers never need to pass it.
  */
 export function confirmAndCloseStudies(confirm: (message: string) => boolean = (message) => window.confirm(message)) {
-  const { studies, measurements } = useViewerStore.getState();
+  const { studies, measurements, currentHistoryEntryId } = useViewerStore.getState();
   if (studies.length === 0) return;
 
-  if (measurements.length > 0) {
+  if (measurements.length > 0 && !currentHistoryEntryId) {
     const noun = measurements.length === 1 ? 'measurement' : 'measurements';
     const verb = measurements.length === 1 ? "hasn't" : "haven't";
     const confirmed = confirm(

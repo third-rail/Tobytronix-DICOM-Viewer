@@ -2,13 +2,16 @@ import { eventTarget } from '@cornerstonejs/core';
 import * as cornerstoneTools from '@cornerstonejs/tools';
 import type { Annotation } from '@cornerstonejs/tools/types';
 import { useViewerStore } from '../state/store';
+import { schedulePersistScanState } from '../platform/scanStateSync';
 import type { Measurement, MeasurementDetail } from '../types/dicom';
 
 let listening = false;
 
 // Only these tools produce user-created measurements; Crosshairs (and similar navigation aids)
 // create their own internal annotations to track state, which shouldn't clutter the panel.
-const MEASUREMENT_TOOL_NAMES = new Set([
+// Exported so annotationPersistence.ts filters the exact same set when saving/restoring a scan's
+// measurements across a reload.
+export const MEASUREMENT_TOOL_NAMES = new Set([
   'Length',
   'Angle',
   'CobbAngle',
@@ -85,6 +88,9 @@ function refreshMeasurements() {
   const all = cornerstoneTools.annotation.state.getAllAnnotations();
   const measurements = all.map(toMeasurement).filter((m): m is Measurement => m !== null);
   useViewerStore.getState().setMeasurements(measurements);
+  // Keeps the saved copy of this scan's measurements (see scanStateSync.ts) in step with every
+  // add/edit/delete, the same way rememberSeriesView's callers keep window/level and slice in step.
+  schedulePersistScanState();
 }
 
 /** Keeps the app's measurements panel in sync with Cornerstone3D's global annotation state. */

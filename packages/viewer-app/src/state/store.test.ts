@@ -130,6 +130,47 @@ describe('seriesViewMemory', () => {
   });
 });
 
+describe('currentHistoryEntryId / restoreSeriesViewMemory', () => {
+  it('defaults to null and can be set, e.g. after opening a remembered scan-history entry', () => {
+    expect(useViewerStore.getState().currentHistoryEntryId).toBeNull();
+    useViewerStore.getState().setCurrentHistoryEntryId('entry-1');
+    expect(useViewerStore.getState().currentHistoryEntryId).toBe('entry-1');
+  });
+
+  it('is cleared when the loaded studies are reset, so a later change is never saved under the wrong entry', () => {
+    useViewerStore.getState().setCurrentHistoryEntryId('entry-1');
+    useViewerStore.getState().resetStudies();
+    expect(useViewerStore.getState().currentHistoryEntryId).toBeNull();
+  });
+
+  it('restores saved view memory only for series present in the reopened studies', () => {
+    const studies = [
+      {
+        studyInstanceUID: 'study-1',
+        studyDate: '',
+        studyDescription: '',
+        accessionNumber: '',
+        patientName: '',
+        patientId: '',
+        patientBirthDate: '',
+        patientSex: '',
+        series: [{ seriesInstanceUID: 'series-present' } as never],
+      },
+    ];
+    useViewerStore.getState().restoreSeriesViewMemory(
+      {
+        'series-present': { voiRange: { lower: 0, upper: 100 }, sliceIndexByPlane: { 'mpr-axial': 5 } },
+        'series-gone': { voiRange: { lower: 1, upper: 2 }, sliceIndexByPlane: {} },
+      },
+      studies,
+    );
+
+    const { seriesViewMemory } = useViewerStore.getState();
+    expect(seriesViewMemory['series-present']).toEqual({ voiRange: { lower: 0, upper: 100 }, sliceIndexByPlane: { 'mpr-axial': 5 } });
+    expect(seriesViewMemory['series-gone']).toBeUndefined();
+  });
+});
+
 describe('readoutEnabled', () => {
   it('defaults to on and flips with each toggle, like the left/right panels', () => {
     expect(useViewerStore.getState().readoutEnabled).toBe(true);

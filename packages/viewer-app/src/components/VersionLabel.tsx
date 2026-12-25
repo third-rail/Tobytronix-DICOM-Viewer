@@ -10,12 +10,17 @@ interface Props {
 export default function VersionLabel({ floating }: Props) {
   const latest = useUpdateAvailable();
   const hasOpenStudies = useViewerStore((s) => s.studies.length > 0);
+  const canRestoreOnReopen = useViewerStore((s) => s.currentHistoryEntryId !== null);
 
   const handleUpdateClick = () => {
     if (hasOpenStudies) {
-      const confirmed = window.confirm(
-        'Loading the new build will reload the page, closing the currently loaded scan and discarding any measurements you have not exported. Continue?',
-      );
+      // When this scan was opened via a remembered history entry, its window/level, slice
+      // position, and measurements are saved and come back automatically via Reopen -- the old
+      // unconditional "will be lost" wording stopped being true once that landed.
+      const message = canRestoreOnReopen
+        ? 'Loading the new build will reload the page, closing the currently loaded scan. Reopen it from the start screen afterward to bring back your measurements and window/level. Continue?'
+        : 'Loading the new build will reload the page, closing the currently loaded scan and discarding any measurements you have not exported. Continue?';
+      const confirmed = window.confirm(message);
       if (!confirmed) return;
     }
     reloadToLatest();
