@@ -1,5 +1,6 @@
 import { useViewerStore, findSeries } from '../state/store';
 import { getViewportControls } from './activeViewportControls';
+import { undoLastMeasurement, redoLastMeasurement } from './measurementHistory';
 
 /**
  * Global reading-room shortcuts, scoped to the active viewport slot:
@@ -9,6 +10,8 @@ import { getViewportControls } from './activeViewportControls';
  *                          step through (a multiframe series' CineControls, or a regular
  *                          multi-instance series' SliceScrubber, in either the 2D stack or an MPR
  *                          pane)
+ *   Ctrl+Z / Ctrl+Y       — undo/redo a measurement add/move/resize/delete/text-edit (not scoped
+ *                          to the active slot -- measurements aren't tied to one viewport)
  *
  * Both toggleCine and scroll wire up for the 2D stack and MPR panes alike; the MPR panes also
  * layer their own crosshairs-driven navigation on top of scroll.
@@ -40,6 +43,19 @@ function switchSeries(direction: 1 | -1) {
 
 function handleKeyDown(event: KeyboardEvent) {
   if (isEditableTarget(event.target)) return;
+
+  // Not scoped to activeSlotId: measurements aren't tied to one viewport, and this should work
+  // the same way the toolbar's Undo/Redo buttons do.
+  if (event.ctrlKey && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'z') {
+    event.preventDefault();
+    undoLastMeasurement();
+    return;
+  }
+  if (event.ctrlKey && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'y') {
+    event.preventDefault();
+    redoLastMeasurement();
+    return;
+  }
 
   const { activeSlotId } = useViewerStore.getState();
   if (!activeSlotId) return;

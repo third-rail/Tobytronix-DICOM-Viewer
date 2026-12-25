@@ -3,6 +3,7 @@ import { useViewerStore } from '../state/store';
 import { ensureCornerstoneInitialized } from '../cornerstone/init';
 import { createStackToolGroup, createMprToolGroup, createVolume3dToolGroup } from '../cornerstone/toolGroups';
 import { ensureMeasurementsSync } from '../cornerstone/measurementsSync';
+import { ensureMeasurementHistory } from '../cornerstone/measurementHistory';
 import { installKeyboardShortcuts } from '../cornerstone/keyboardShortcuts';
 import { listenForPopoutRequests } from '../platform/popoutChannel';
 import { isElectron } from '../platform/platform';
@@ -30,6 +31,7 @@ export default function App() {
       createMprToolGroup();
       createVolume3dToolGroup();
       ensureMeasurementsSync();
+      ensureMeasurementHistory();
       if (!popoutSlotId) {
         listenForPopoutRequests();
         // Shortcuts key off activeSlotId, which pop-out windows never set (their viewport uses
