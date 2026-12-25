@@ -40,7 +40,7 @@ describe('getPixelValueAtCanvasPos', () => {
 
     const readout = getPixelValueAtCanvasPos(viewport, [0, 0]);
 
-    expect(readout).toEqual({ value: 800, i: 3, j: 2, k: 1 });
+    expect(readout).toEqual({ value: 800, i: 3, j: 2, k: 1, worldPos: [3, 2, 1] });
     expect(voxelManager.getAtIJK).toHaveBeenCalledWith(3, 2, 1);
     expect(voxelManager.getScalarData).not.toHaveBeenCalled();
   });

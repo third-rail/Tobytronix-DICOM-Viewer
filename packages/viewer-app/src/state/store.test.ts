@@ -129,3 +129,15 @@ describe('seriesViewMemory', () => {
     expect(memory?.voiRange).toEqual({ lower: 5, upper: 300 });
   });
 });
+
+describe('readoutEnabled', () => {
+  it('defaults to on and flips with each toggle, like the left/right panels', () => {
+    expect(useViewerStore.getState().readoutEnabled).toBe(true);
+
+    useViewerStore.getState().toggleReadout();
+    expect(useViewerStore.getState().readoutEnabled).toBe(false);
+
+    useViewerStore.getState().toggleReadout();
+    expect(useViewerStore.getState().readoutEnabled).toBe(true);
+  });
+});

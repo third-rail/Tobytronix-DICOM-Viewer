@@ -11,7 +11,8 @@ import {
 } from '../cornerstone/toolGroups';
 import { registerViewportControls } from '../cornerstone/activeViewportControls';
 import { computeEdgeOrientationLabels, type EdgeOrientationLabels } from '../cornerstone/orientationLabels';
-import { getPixelValueAtCanvasPos } from '../cornerstone/pixelValueReadout';
+import { getPixelValueAtCanvasPos, type PixelReadout } from '../cornerstone/pixelValueReadout';
+import { computeScreenOffsetMm, type ScreenOffsetMm } from '../cornerstone/positionReadout';
 import { useViewerStore, findSeries } from '../state/store';
 import type { ViewportKind } from '../state/store';
 import { IconResetView } from './icons';
@@ -74,6 +75,15 @@ const BLEND_MODE_LABEL: Partial<Record<Enums.BlendModes, string>> = {
   [Enums.BlendModes.MINIMUM_INTENSITY_BLEND]: 'MinIP',
 };
 
+// Reuses the same screen-right/screen-up vectors (and so the same L/R/A/P/S/I letters) that the
+// pane's own edge orientation labels are computed from, so e.g. "12 mm R" here always points at
+// the same physical direction as the "R" shown at the pane's edge.
+function formatPositionOffset(offset: ScreenOffsetMm, edgeLabels: EdgeOrientationLabels): string {
+  const horizontalLabel = offset.rightMm >= 0 ? edgeLabels.right : edgeLabels.left;
+  const verticalLabel = offset.upMm >= 0 ? edgeLabels.top : edgeLabels.bottom;
+  return `${Math.round(Math.abs(offset.rightMm))} mm ${horizontalLabel}, ${Math.round(Math.abs(offset.upMm))} mm ${verticalLabel}`;
+}
+
 export default function ViewportMPR({ slotId, seriesInstanceUID, kind, active, onActivate }: Props) {
   const elementRef = useRef<HTMLDivElement>(null);
   const viewportId = `viewport-${slotId}`;
@@ -85,7 +95,9 @@ export default function ViewportMPR({ slotId, seriesInstanceUID, kind, active, o
   const [sliceInfo, setSliceInfo] = useState({ index: 0, count: 0 });
   const [edgeLabels, setEdgeLabels] = useState<EdgeOrientationLabels | null>(null);
   const [volumeProgress, setVolumeProgress] = useState<number | null>(null);
-  const [pixelReadout, setPixelReadout] = useState<number | null>(null);
+  const [pixelReadout, setPixelReadout] = useState<PixelReadout | null>(null);
+  const [positionOffset, setPositionOffset] = useState<ScreenOffsetMm | null>(null);
+  const readoutEnabled = useViewerStore((s) => s.readoutEnabled);
   // Set only once this plane's own slab is thickened past SLAB_ACTIVE_THRESHOLD_MM (via a
   // Crosshairs square handle) -- null the rest of the time, same as pixelReadout's own convention.
   const [slabInfo, setSlabInfo] = useState<{ label: string; thicknessMm: number } | null>(null);
@@ -228,9 +240,16 @@ export default function ViewportMPR({ slotId, seriesInstanceUID, kind, active, o
           const rect = element.getBoundingClientRect();
           const canvasPos: Types.Point2 = [event.clientX - rect.left, event.clientY - rect.top];
           const readout = getPixelValueAtCanvasPos(viewport, canvasPos);
-          setPixelReadout(readout ? readout.value : null);
+          setPixelReadout(readout);
+          const imageData = readout && viewport.getImageData();
+          setPositionOffset(
+            readout && imageData ? computeScreenOffsetMm(imageData, viewport.getCamera(), readout.worldPos) : null,
+          );
         };
-        const onPointerLeave = () => setPixelReadout(null);
+        const onPointerLeave = () => {
+          setPixelReadout(null);
+          setPositionOffset(null);
+        };
         element.addEventListener('mousemove', onPointerMove);
         element.addEventListener('mouseleave', onPointerLeave);
 
@@ -307,12 +326,15 @@ export default function ViewportMPR({ slotId, seriesInstanceUID, kind, active, o
             <div className="orientation-label orientation-right">{edgeLabels.right}</div>
           </>
         )}
-        {pixelReadout !== null && (
+        {readoutEnabled && pixelReadout !== null && (
           <div className="overlay-corner bottom-left">
             <div>
-              Value {Math.round(pixelReadout)}
+              Brightness {Math.round(pixelReadout.value)}
               {slabInfo && <span className="slab-readout-caveat"> (center slice)</span>}
             </div>
+            {positionOffset && edgeLabels && (
+              <div>{formatPositionOffset(positionOffset, edgeLabels)}</div>
+            )}
           </div>
         )}
         {slabInfo && (
