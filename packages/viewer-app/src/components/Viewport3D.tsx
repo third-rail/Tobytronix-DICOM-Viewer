@@ -8,13 +8,32 @@ import { getOrCreateRenderingEngine } from '../cornerstone/renderingEngine';
 import { getOrCreateVolumeForSeries, volumeIdForSeries } from '../cornerstone/volumes';
 import { VOLUME3D_TOOL_GROUP_ID, REFERENCE_LINE_COLOR_BY_KIND } from '../cornerstone/toolGroups';
 import { getOrCreateBoneLabelmapForVolume, boneLabelmapVolumeIdForVolume, BONE_SEGMENT_INDEX } from '../cornerstone/boneThreshold';
-import { showLabelmapAsSurface, removeSegmentationFromViewport, segmentationIdForVolume, setSegmentColor } from '../cornerstone/segmentation';
+import {
+  getOrCreateSkinLabelmapForVolume,
+  DEFAULT_SKIN_THRESHOLD_PERCENT,
+  MIN_SKIN_THRESHOLD_PERCENT,
+  MAX_SKIN_THRESHOLD_PERCENT,
+  SKIN_SEGMENT_INDEX,
+} from '../cornerstone/skinThreshold';
+import {
+  showLabelmapAsSurface,
+  removeSegmentationFromViewport,
+  segmentationIdForVolume,
+  setSegmentColor,
+  setSurfaceOpacity,
+} from '../cornerstone/segmentation';
 import {
   applySlabClippingPlanes,
   buildSlabPlanes,
   clearSlabClippingPlanes,
   effectiveSlabThicknessMm,
 } from '../cornerstone/volumeSlabSync';
+import {
+  createVolumeSliceActor,
+  updateVolumeSlicePlane,
+  setVolumeSliceOpacity,
+  type VolumeSliceActorEntry,
+} from '../cornerstone/volumeSliceActors';
 import { getOrbitAxes, orbitCamera } from '../cornerstone/volumeRotation';
 import { registerViewportControls } from '../cornerstone/activeViewportControls';
 import { subscribeToSlabDrivingState, type SlabDrivingState } from '../platform/popoutChannel';
@@ -27,6 +46,13 @@ import { IconResetView } from './icons';
 // bone and the soft-tissue structures (menisci, cartilage, ligament) need a trained segmentation
 // model and aren't wired in yet.
 const BONE_SURFACE_COLOR: Types.Color = [235, 225, 205, 255];
+
+// A peachy skin tone for the "see-through skin" surface -- its translucency comes from
+// setSurfaceOpacity (see segmentation.ts), not this color's own alpha, which Cornerstone3D's
+// surface renderer ignores.
+const SKIN_SURFACE_COLOR: Types.Color = [255, 220, 177, 255];
+const DEFAULT_SLICES_OPACITY = 0.85;
+const DEFAULT_SKIN_OPACITY = 0.12;
 
 export const VOLUME_3D_PRESETS = [
   { id: 'CT-Bone', label: 'Bone' },
@@ -172,6 +198,40 @@ export default function Viewport3D({ slotId, seriesInstanceUID, active, onActiva
   const movieSpeedRef = useRef(movieSpeed);
   movieAxisRef.current = movieAxis;
   movieSpeedRef.current = movieSpeed;
+
+  // "Slices in 3D": the axial/sagittal/coronal MPR panes' current images, drawn on live-tracking
+  // oblique planes inside the 3D scene (see volumeSliceActors.ts) instead of clipping the volume
+  // the way Slab Match does -- the two can be combined freely. One actor per plane, keyed by
+  // plane kind, built once while slicesOn and torn down when it's turned off; moved every frame
+  // by the same driving-pane lookup (local viewport, falling back to another window's broadcast)
+  // Slab Match's own tick() loop below uses.
+  const [slicesOn, setSlicesOn] = useState(false);
+  const [slicesOpacity, setSlicesOpacity] = useState(DEFAULT_SLICES_OPACITY);
+  const slicesOpacityRef = useRef(slicesOpacity);
+  slicesOpacityRef.current = slicesOpacity;
+  const sliceActorsRef = useRef<Partial<Record<SlabSyncPlane, VolumeSliceActorEntry>>>({});
+
+  // "See-through skin": a translucent outer-body surface, thresholded relative to the volume's
+  // own intensity range rather than a fixed HU window (see skinThreshold.ts) so it works on MRI
+  // as well as CT, unlike the CT-only bone surface above. skinThresholdCommitted is debounced off
+  // skinThreshold so dragging the threshold slider doesn't re-run a full-volume threshold +
+  // marching-cubes rebuild on every pointer-move tick, only once dragging pauses.
+  const [skinOn, setSkinOn] = useState(false);
+  const [skinOpacity, setSkinOpacity] = useState(DEFAULT_SKIN_OPACITY);
+  const skinOpacityRef = useRef(skinOpacity);
+  skinOpacityRef.current = skinOpacity;
+  const [skinThreshold, setSkinThreshold] = useState(DEFAULT_SKIN_THRESHOLD_PERCENT);
+  const [skinThresholdCommitted, setSkinThresholdCommitted] = useState(DEFAULT_SKIN_THRESHOLD_PERCENT);
+  const skinThresholdDebounceRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const [skinStatus, setSkinStatus] = useState<'idle' | 'building' | 'ready' | 'error'>('idle');
+  const skinSegmentationIdRef = useRef<string | null>(null);
+
+  function handleSkinThresholdChange(value: number) {
+    setSkinThreshold(value);
+    clearTimeout(skinThresholdDebounceRef.current);
+    skinThresholdDebounceRef.current = setTimeout(() => setSkinThresholdCommitted(value), 300);
+  }
+
   const isCT = found?.series.modality === 'CT';
 
   function toggleMovie() {
@@ -196,6 +256,12 @@ export default function Viewport3D({ slotId, seriesInstanceUID, active, onActiva
     setMovieOpen(false);
     setMovieAxis(DEFAULT_MOVIE_AXIS);
     setMovieSpeed(DEFAULT_MOVIE_SPEED);
+    setSlicesOn(false);
+    setSlicesOpacity(DEFAULT_SLICES_OPACITY);
+    setSkinOn(false);
+    setSkinOpacity(DEFAULT_SKIN_OPACITY);
+    setSkinThreshold(DEFAULT_SKIN_THRESHOLD_PERCENT);
+    setSkinThresholdCommitted(DEFAULT_SKIN_THRESHOLD_PERCENT);
     if (viewport) renderingEngine.renderViewport(viewportId);
   }
 
@@ -473,6 +539,165 @@ export default function Viewport3D({ slotId, seriesInstanceUID, active, onActiva
     };
   }, [slabSyncOn, slabSyncPlane, status, viewportId, seriesInstanceUID]);
 
+  // "Slices in 3D": builds one reslice actor per MPR plane kind (axial/sagittal/coronal) the
+  // first time this turns on, then every frame moves each one to match whichever pane is
+  // currently showing that plane for this series -- a local viewport in this window if there is
+  // one, else another window's broadcast (see the slab-sync effect above for why a pop-out 3D
+  // view needs that fallback). Independent of Slab Match/Slicer: this draws images on planes
+  // rather than clipping the volume, so all three can be on together.
+  useEffect(() => {
+    if (!slicesOn || status !== 'ready' || !found) return;
+    const renderingEngine = getOrCreateRenderingEngine();
+    const viewport = renderingEngine.getViewport(viewportId) as Types.IVolumeViewport | undefined;
+    if (!viewport) return;
+
+    let cancelled = false;
+    let frameId: number;
+    const actors = sliceActorsRef.current;
+    const broadcastState: Partial<Record<SlabSyncPlane, SlabDrivingState | null>> = {};
+    const lastGeometry: Partial<Record<SlabSyncPlane, { focalPoint: Types.Point3; viewPlaneNormal: Types.Point3 }>> = {};
+
+    const unsubscribeBroadcast = subscribeToSlabDrivingState((kind, broadcastSeriesInstanceUID, state) => {
+      if (broadcastSeriesInstanceUID !== seriesInstanceUID) return;
+      if (SLAB_SYNC_PLANES.some((p) => p.id === kind)) broadcastState[kind as SlabSyncPlane] = state;
+    });
+
+    (async () => {
+      const sourceVolume = await getOrCreateVolumeForSeries(found.series);
+      if (cancelled || !sourceVolume.imageData) return;
+      const voiRange = useViewerStore.getState().seriesViewMemory[seriesInstanceUID]?.voiRange;
+
+      for (const plane of SLAB_SYNC_PLANES) {
+        if (actors[plane.id]) continue;
+        const entry = createVolumeSliceActor(sourceVolume.imageData, voiRange);
+        setVolumeSliceOpacity(entry.actor, slicesOpacityRef.current);
+        entry.actor.setVisibility(false);
+        actors[plane.id] = entry;
+        viewport.addActor({ uid: `slice3d-${plane.id}`, actor: entry.actor });
+      }
+      if (cancelled) return;
+      renderingEngine.renderViewport(viewportId);
+
+      function tick() {
+        let anyChanged = false;
+        for (const plane of SLAB_SYNC_PLANES) {
+          const entry = actors[plane.id];
+          if (!entry) continue;
+          const slot = useViewerStore
+            .getState()
+            .slots.find((s) => s.kind === plane.id && s.seriesInstanceUID === seriesInstanceUID);
+          const drivingViewport = slot
+            ? (getOrCreateRenderingEngine().getViewport(`viewport-${slot.id}`) as Types.IVolumeViewport | undefined)
+            : undefined;
+          const camera = drivingViewport?.getCamera();
+          const focalPoint = camera?.focalPoint ?? broadcastState[plane.id]?.focalPoint;
+          const viewPlaneNormal = camera?.viewPlaneNormal ?? broadcastState[plane.id]?.viewPlaneNormal;
+
+          if (focalPoint && viewPlaneNormal) {
+            const last = lastGeometry[plane.id];
+            const unchanged = !!last && pointEquals(last.focalPoint, focalPoint) && pointEquals(last.viewPlaneNormal, viewPlaneNormal);
+            if (!unchanged) {
+              updateVolumeSlicePlane(entry.plane, focalPoint, viewPlaneNormal);
+              lastGeometry[plane.id] = { focalPoint, viewPlaneNormal };
+              anyChanged = true;
+            }
+            if (!entry.actor.getVisibility()) {
+              entry.actor.setVisibility(true);
+              anyChanged = true;
+            }
+          } else if (entry.actor.getVisibility()) {
+            entry.actor.setVisibility(false);
+            anyChanged = true;
+          }
+        }
+        if (anyChanged) renderingEngine.renderViewport(viewportId);
+        frameId = requestAnimationFrame(tick);
+      }
+      frameId = requestAnimationFrame(tick);
+    })();
+
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(frameId);
+      unsubscribeBroadcast();
+      for (const plane of SLAB_SYNC_PLANES) {
+        if (actors[plane.id]) {
+          viewport.removeActors([`slice3d-${plane.id}`]);
+          delete actors[plane.id];
+        }
+      }
+      renderingEngine.renderViewport(viewportId);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [slicesOn, status, viewportId, seriesInstanceUID, found]);
+
+  // Applies an opacity change to the slice actors live, without tearing down/rebuilding them --
+  // the effect above only runs when slicesOn (or the series/viewport) changes.
+  useEffect(() => {
+    if (!slicesOn || status !== 'ready') return;
+    for (const plane of SLAB_SYNC_PLANES) {
+      const entry = sliceActorsRef.current[plane.id];
+      if (entry) setVolumeSliceOpacity(entry.actor, slicesOpacity);
+    }
+    getOrCreateRenderingEngine().renderViewport(viewportId);
+  }, [slicesOpacity, slicesOn, status, viewportId]);
+
+  // "See-through skin": a translucent outer-body surface built the same way the CT bone surface
+  // below is (threshold -> labelmap -> polySeg marching-cubes surface), but relative-to-range
+  // thresholded so it works on MRI too (see skinThreshold.ts) -- independent of renderMode, which
+  // stays CT-bone-specific. Rebuilds whenever skinThresholdCommitted changes; cleanup removes
+  // whichever segmentation this run added, so turning skinOn off or changing the threshold again
+  // doesn't leave a stale surface behind.
+  useEffect(() => {
+    if (status !== 'ready' || !found) return;
+    if (!skinOn) {
+      setSkinStatus('idle');
+      return;
+    }
+    const renderingEngine = getOrCreateRenderingEngine();
+    let cancelled = false;
+    let addedSegmentationId: string | null = null;
+    setSkinStatus('building');
+
+    (async () => {
+      try {
+        const sourceVolume = await getOrCreateVolumeForSeries(found.series);
+        const labelmapVolumeId = await getOrCreateSkinLabelmapForVolume(sourceVolume, skinThresholdCommitted);
+        if (cancelled) return;
+
+        const segmentationId = segmentationIdForVolume(labelmapVolumeId);
+        showLabelmapAsSurface(viewportId, segmentationId, labelmapVolumeId);
+        setSegmentColor(viewportId, segmentationId, SKIN_SEGMENT_INDEX, SKIN_SURFACE_COLOR);
+        setSurfaceOpacity(viewportId, segmentationId, SKIN_SEGMENT_INDEX, skinOpacityRef.current);
+        addedSegmentationId = segmentationId;
+        skinSegmentationIdRef.current = segmentationId;
+        setSkinStatus('ready');
+        renderingEngine.renderViewport(viewportId);
+      } catch (err) {
+        console.error('Failed to build skin surface', err);
+        if (!cancelled) setSkinStatus('error');
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      if (addedSegmentationId) {
+        removeSegmentationFromViewport(viewportId, addedSegmentationId);
+        skinSegmentationIdRef.current = null;
+        renderingEngine.renderViewport(viewportId);
+      }
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [skinOn, skinThresholdCommitted, status, viewportId, found]);
+
+  // Applies an opacity change to the skin surface actor live, same reasoning as the slices
+  // opacity effect above.
+  useEffect(() => {
+    if (!skinSegmentationIdRef.current || status !== 'ready') return;
+    setSurfaceOpacity(viewportId, skinSegmentationIdRef.current, SKIN_SEGMENT_INDEX, skinOpacity);
+    getOrCreateRenderingEngine().renderViewport(viewportId);
+  }, [skinOpacity, status, viewportId, skinStatus]);
+
   useEffect(() => {
     if (status !== 'ready' || !found || !isCT) return;
     const renderingEngine = getOrCreateRenderingEngine();
@@ -629,6 +854,22 @@ export default function Viewport3D({ slotId, seriesInstanceUID, active, onActiva
         )}
         <button
           type="button"
+          className={slicesOn ? 'toggle-on' : ''}
+          onClick={() => setSlicesOn((v) => !v)}
+          title="Show the axial, sagittal and coronal images as planes inside the 3D view, moving with their sliders"
+        >
+          Slices
+        </button>
+        <button
+          type="button"
+          className={skinOn ? 'toggle-on' : ''}
+          onClick={() => setSkinOn((v) => !v)}
+          title="Show a translucent outer-body surface, thresholded relative to this scan's own intensity range -- works on MRI and CT alike"
+        >
+          Skin{skinStatus === 'building' ? '…' : ''}
+        </button>
+        <button
+          type="button"
           className={lightingOpen ? 'toggle-on' : ''}
           onClick={() => {
             setMovieOpen(false);
@@ -740,10 +981,58 @@ export default function Viewport3D({ slotId, seriesInstanceUID, active, onActiva
           </label>
         </div>
       )}
+      {slicesOn && (
+        <div className="viewport-3d-slices" onClick={(e) => e.stopPropagation()}>
+          <label>
+            <span>Opacity</span>
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.05}
+              value={slicesOpacity}
+              onChange={(e) => setSlicesOpacity(Number(e.target.value))}
+              aria-label="Slices opacity"
+            />
+          </label>
+        </div>
+      )}
+      {skinOn && (
+        <div className="viewport-3d-skin" onClick={(e) => e.stopPropagation()}>
+          <label>
+            <span>Opacity</span>
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.05}
+              value={skinOpacity}
+              onChange={(e) => setSkinOpacity(Number(e.target.value))}
+              aria-label="Skin opacity"
+            />
+          </label>
+          <label>
+            <span>Threshold</span>
+            <input
+              type="range"
+              min={MIN_SKIN_THRESHOLD_PERCENT}
+              max={MAX_SKIN_THRESHOLD_PERCENT}
+              step={1}
+              value={skinThreshold}
+              onChange={(e) => handleSkinThresholdChange(Number(e.target.value))}
+              aria-label="Skin threshold"
+              title="How much of the scan's low-intensity background/air to exclude -- raise this if the surface balloons out past the body"
+            />
+          </label>
+        </div>
+      )}
       {status === 'loading' && <div className="viewport-status">Building volume…</div>}
       {status === 'error' && <div className="viewport-status error">Could not render volume</div>}
       {boneSurfaceStatus === 'error' && (
         <div className="viewport-status error">Could not build bone surface</div>
+      )}
+      {skinStatus === 'error' && (
+        <div className="viewport-status error">Could not build skin surface</div>
       )}
     </div>
   );

@@ -5,6 +5,11 @@ const addSurfaceRepresentationToViewport = vi.fn();
 const removeSegmentationRepresentations = vi.fn();
 const getSegmentation = vi.fn();
 const setSegmentIndexColor = vi.fn();
+const getEnabledElementByViewportId = vi.fn();
+
+vi.mock('@cornerstonejs/core', () => ({
+  getEnabledElementByViewportId,
+}));
 
 vi.mock('@cornerstonejs/tools', () => ({
   segmentation: {
@@ -22,6 +27,7 @@ const {
   showLabelmapAsSurface,
   removeSegmentationFromViewport,
   setSegmentColor,
+  setSurfaceOpacity,
 } = await import('./segmentation');
 
 describe('segmentationIdForVolume', () => {
@@ -85,5 +91,36 @@ describe('setSegmentColor', () => {
     expect(setSegmentIndexColor).toHaveBeenCalledWith('viewport-1', 'segmentation-a', 1, [
       230, 220, 200, 255,
     ]);
+  });
+});
+
+describe('setSurfaceOpacity', () => {
+  beforeEach(() => {
+    getEnabledElementByViewportId.mockReset();
+  });
+
+  it('sets opacity directly on the matching surface actor, since Cornerstone3D ignores alpha for surfaces', () => {
+    const setOpacity = vi.fn();
+    const matchingActor = { getProperty: () => ({ setOpacity }) };
+    getEnabledElementByViewportId.mockReturnValue({
+      viewport: {
+        getActors: () => [
+          { representationUID: 'segmentation-a-Labelmap', actor: { getProperty: () => ({ setOpacity: vi.fn() }) } },
+          { representationUID: 'segmentation-a-Surface-1', actor: matchingActor },
+        ],
+      },
+    });
+
+    setSurfaceOpacity('viewport-1', 'segmentation-a', 1, 0.2);
+
+    expect(setOpacity).toHaveBeenCalledWith(0.2);
+  });
+
+  it('does nothing when the viewport or the matching actor cannot be found', () => {
+    getEnabledElementByViewportId.mockReturnValue(undefined);
+    expect(() => setSurfaceOpacity('viewport-1', 'segmentation-a', 1, 0.2)).not.toThrow();
+
+    getEnabledElementByViewportId.mockReturnValue({ viewport: { getActors: () => [] } });
+    expect(() => setSurfaceOpacity('viewport-1', 'segmentation-a', 1, 0.2)).not.toThrow();
   });
 });
