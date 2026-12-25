@@ -13,8 +13,10 @@ import { registerViewportControls } from '../cornerstone/activeViewportControls'
 import { computeEdgeOrientationLabels, type EdgeOrientationLabels } from '../cornerstone/orientationLabels';
 import { getPixelValueAtCanvasPos, type PixelReadout } from '../cornerstone/pixelValueReadout';
 import { computeScreenOffsetMm, type ScreenOffsetMm } from '../cornerstone/positionReadout';
+import { refreshMeasurements } from '../cornerstone/measurementsSync';
 import { broadcastSlabDrivingState, listenForSlabDrivingStateRefreshRequests } from '../platform/popoutChannel';
 import { schedulePersistScanState } from '../platform/scanStateSync';
+import { scrollToSliceIndex } from '../cornerstone/sliceNavigation';
 import { useViewerStore, findSeries } from '../state/store';
 import type { ViewportKind } from '../state/store';
 import { IconResetView } from './icons';
@@ -114,8 +116,7 @@ export default function ViewportMPR({ slotId, seriesInstanceUID, kind, active, o
     // CrosshairsTool itself always pairs with COMPOSITE, not AVERAGE or MIP.
     viewport.setBlendMode(Enums.BlendModes.COMPOSITE);
     viewport.setProperties({ voiRange: originalVoiRangeRef.current, invert: false });
-    const delta = originalSliceIndexRef.current - viewport.getSliceIndex();
-    if (delta !== 0) scrollNative(viewport, delta);
+    scrollToSliceIndex(() => viewport.getSliceIndex(), (d) => scrollNative(viewport, d), originalSliceIndexRef.current);
     useViewerStore.getState().forgetSeriesView(found.series.seriesInstanceUID, kind);
     schedulePersistScanState();
     viewport.render();
@@ -185,8 +186,12 @@ export default function ViewportMPR({ slotId, seriesInstanceUID, kind, active, o
         }
         const rememberedSliceIndex = memory?.sliceIndexByPlane?.[kind];
         if (rememberedSliceIndex !== undefined) {
-          const delta = rememberedSliceIndex - viewport.getSliceIndex();
-          if (delta !== 0) scrollNative(viewport, delta);
+          scrollToSliceIndex(() => viewport.getSliceIndex(), (d) => scrollNative(viewport, d), rememberedSliceIndex);
+        }
+        const rememberedSlab = memory?.slabByPlane?.[kind];
+        if (rememberedSlab) {
+          viewport.setSlabThickness(rememberedSlab.thicknessMm);
+          viewport.setBlendMode(rememberedSlab.blendMode);
         }
         viewport.render();
 
@@ -208,16 +213,21 @@ export default function ViewportMPR({ slotId, seriesInstanceUID, kind, active, o
             count: viewport.getNumberOfSlices() ?? volume.numFrames ?? 0,
           });
           setEdgeLabels(computeEdgeOrientationLabels(camera));
+          const thicknessMm = viewport.getSlabThickness();
+          const blendMode = viewport.getBlendMode();
+          const slabActive = thicknessMm > SLAB_ACTIVE_THRESHOLD_MM;
           useViewerStore.getState().rememberSeriesView(found.series.seriesInstanceUID, kind, {
             voiRange: viewport.getProperties()?.voiRange,
             sliceIndex: viewport.getSliceIndex(),
+            // Only remembered once it's a real, user-set slab (not the library's near-zero
+            // default) -- a plane that was never thickened should restore back to default, not a
+            // stale "thin slab" reading.
+            slab: slabActive ? { thicknessMm, blendMode } : undefined,
           });
           schedulePersistScanState();
           setSlotInverted(slotId, viewport.getProperties()?.invert ?? false);
 
-          const thicknessMm = viewport.getSlabThickness();
-          if (thicknessMm > SLAB_ACTIVE_THRESHOLD_MM) {
-            const blendMode = viewport.getBlendMode();
+          if (slabActive) {
             setSlabInfo({ label: BLEND_MODE_LABEL[blendMode] ?? 'Blend', thicknessMm });
           } else {
             setSlabInfo(null);
@@ -238,6 +248,18 @@ export default function ViewportMPR({ slotId, seriesInstanceUID, kind, active, o
         element.addEventListener(Enums.Events.VOLUME_NEW_IMAGE, updateSlice);
         element.addEventListener(Enums.Events.CAMERA_MODIFIED, updateSlice);
         element.addEventListener(Enums.Events.VOI_MODIFIED, updateSlice);
+        // A measurement restored from a previous session (annotationPersistence.ts) is saved
+        // with data.cachedStats stripped to {} (its old target key could never match this
+        // session's), relying on invalidated: true to make the tool recompute it the moment the
+        // annotation is actually rendered -- but that render pass itself fires no
+        // ANNOTATION_ADDED/MODIFIED event, so refreshMeasurements() (which only runs on those)
+        // never picks up the freshly computed value. Without this, the panel showed a permanent
+        // "—" for every restored measurement the user hadn't personally touched yet in this
+        // session (found live via this app's own Playwright verification of the reload/restore
+        // path). ANNOTATION_RENDERED fires on this element each real render pass -- the same
+        // "something changed, resync" signal CAMERA_MODIFIED/VOI_MODIFIED above already are.
+        const onAnnotationRendered = () => refreshMeasurements();
+        element.addEventListener(cornerstoneTools.Enums.Events.ANNOTATION_RENDERED, onAnnotationRendered);
 
         // Re-broadcasts this pane's current state on request, so a 3D view in another window that
         // just turned Slab Match or "Slices in 3D" on doesn't have to wait for this pane's camera/
@@ -277,6 +299,7 @@ export default function ViewportMPR({ slotId, seriesInstanceUID, kind, active, o
           element.removeEventListener(Enums.Events.VOLUME_NEW_IMAGE, updateSlice);
           element.removeEventListener(Enums.Events.CAMERA_MODIFIED, updateSlice);
           element.removeEventListener(Enums.Events.VOI_MODIFIED, updateSlice);
+          element.removeEventListener(cornerstoneTools.Enums.Events.ANNOTATION_RENDERED, onAnnotationRendered);
           element.removeEventListener('mousemove', onPointerMove);
           element.removeEventListener('mouseleave', onPointerLeave);
           unsubscribeSlabRefreshRequests();

@@ -1,7 +1,7 @@
 import { useEffect, useMemo } from 'react';
 import { useViewerStore } from '../state/store';
 import { ensureCornerstoneInitialized } from '../cornerstone/init';
-import { createStackToolGroup, createMprToolGroup, createVolume3dToolGroup } from '../cornerstone/toolGroups';
+import { createStackToolGroup, createMprToolGroup, createVolume3dToolGroup, setPrimaryTool, STACK_TOOL_GROUP_ID, MPR_TOOL_GROUP_ID } from '../cornerstone/toolGroups';
 import { ensureMeasurementsSync } from '../cornerstone/measurementsSync';
 import { installKeyboardShortcuts } from '../cornerstone/keyboardShortcuts';
 import { listenForPopoutRequests } from '../platform/popoutChannel';
@@ -29,6 +29,23 @@ export default function App() {
       createStackToolGroup();
       createMprToolGroup();
       createVolume3dToolGroup();
+      // addTool() alone never gives a tool a Cornerstone3D "mode" (Active/Passive/Enabled/
+      // Disabled) -- Length/Angle/EllipticalROI/ArrowAnnotate/Crosshairs stay with no mode at all
+      // until the toolbar's handleToolSelect() calls setPrimaryTool() for the first time this
+      // session, which only happens once the user clicks a tool button. Until then,
+      // getToolsWithModesForElement/getToolGroupsWithToolName both only match Active/Passive/
+      // Enabled, so a measurement restored from a previous session (annotationPersistence.ts)
+      // neither renders on screen nor fires the ANNOTATION_ADDED event measurementsSync.ts needs
+      // to put it back in the panel -- found live in this app's own Playwright verification of
+      // the reload/restore path (a restored Length/Angle sat in Cornerstone's own annotation
+      // state but was invisible and absent from the panel until some tool was picked). Calling
+      // setPrimaryTool with the store's own default tool here, at startup, before any restore can
+      // happen, passivates every other annotation tool immediately -- the same Passive mode
+      // picking any other tool from the toolbar would give them anyway, just not deferred until
+      // the user acts. WindowLevel is already the default active tool via applyDefaultBindings(),
+      // so this doesn't change what's selected on a fresh load.
+      setPrimaryTool(STACK_TOOL_GROUP_ID, useViewerStore.getState().primaryTool);
+      setPrimaryTool(MPR_TOOL_GROUP_ID, useViewerStore.getState().primaryTool);
       ensureMeasurementsSync();
       if (!popoutSlotId) {
         listenForPopoutRequests();
