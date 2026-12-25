@@ -43,10 +43,10 @@ export function serializeAnnotations(studies: DicomStudy[]): SerializedAnnotatio
     const seriesInstanceUID = (annotation.metadata as { seriesInstanceUID?: string } | undefined)?.seriesInstanceUID;
     if (!annotation.annotationUID || !toolName || !MEASUREMENT_TOOL_NAMES.has(toolName) || !seriesInstanceUID) continue;
 
-    let data: unknown;
+    let data: Record<string, unknown>;
     let metadata: Record<string, unknown>;
     try {
-      data = structuredClone(annotation.data);
+      data = structuredClone(annotation.data) as unknown as Record<string, unknown>;
       metadata = structuredClone(annotation.metadata) as unknown as Record<string, unknown>;
     } catch (err) {
       // Not expected for these tools' plain numeric/point data, but a save must never throw and
@@ -54,6 +54,20 @@ export function serializeAnnotations(studies: DicomStudy[]): SerializedAnnotatio
       console.error('Could not serialize a measurement for saving', err);
       continue;
     }
+
+    // Every measurement tool (Length/Angle/RectangleROI/EllipticalROI) keys data.cachedStats by a
+    // target id derived from the current imageId/volumeId -- regenerated fresh on every reload, so
+    // a saved key can never match anything in the next session. Worse than just useless: these
+    // tools' own _calculateCachedStats only ever *adds* an entry for the render's current target,
+    // it never removes an old one, and describeAnnotation (measurementsSync.ts) reads whichever
+    // target key happens to be first -- so a restored stale entry would sit there as the
+    // permanently-displayed value, with the freshly computed (correct) one silently added
+    // alongside it and never shown. Dropping it here instead of trying to clean it up on restore
+    // means there is only ever one key -- the current session's -- once Cornerstone computes it.
+    // Set to `{}` rather than deleted entirely -- every one of these tools' own renderAnnotation
+    // indexes straight into `data.cachedStats[targetId]` with no existence check on the object
+    // itself, same as a freshly-drawn annotation starts out.
+    data.cachedStats = {};
 
     const referencedImageId = metadata.referencedImageId as string | undefined;
     delete metadata.referencedImageId;
@@ -102,10 +116,10 @@ export function restoreAnnotations(entries: SerializedAnnotationEntry[], studies
     const annotation = {
       annotationUID: entry.annotationUID,
       highlighted: false,
-      // `data.cachedStats` is keyed by a target id (an imageId/volumeId) that's regenerated fresh
-      // on every reload -- the saved value is kept (it's still the right number), but `invalidated:
-      // true` tells Cornerstone's own rendering code to recompute it against this reload's actual
-      // target id rather than trust the restored object's now-stale key.
+      // serializeAnnotations() already stripped data.cachedStats to `{}` (see its own comment --
+      // the saved keys could never match anything in this session anyway) -- invalidated: true
+      // makes sure Cornerstone's own rendering code computes it fresh the moment this annotation
+      // is first rendered, rather than showing no value at all until the user interacts with it.
       invalidated: true,
       isLocked: false,
       isVisible: true,

@@ -13,6 +13,7 @@ import { registerViewportControls } from '../cornerstone/activeViewportControls'
 import { computeEdgeOrientationLabels, type EdgeOrientationLabels } from '../cornerstone/orientationLabels';
 import { getPixelValueAtCanvasPos, type PixelReadout } from '../cornerstone/pixelValueReadout';
 import { computeScreenOffsetMm, type ScreenOffsetMm } from '../cornerstone/positionReadout';
+import { refreshMeasurements } from '../cornerstone/measurementsSync';
 import { broadcastSlabDrivingState } from '../platform/popoutChannel';
 import { schedulePersistScanState } from '../platform/scanStateSync';
 import { scrollToSliceIndex } from '../cornerstone/sliceNavigation';
@@ -247,6 +248,18 @@ export default function ViewportMPR({ slotId, seriesInstanceUID, kind, active, o
         element.addEventListener(Enums.Events.VOLUME_NEW_IMAGE, updateSlice);
         element.addEventListener(Enums.Events.CAMERA_MODIFIED, updateSlice);
         element.addEventListener(Enums.Events.VOI_MODIFIED, updateSlice);
+        // A measurement restored from a previous session (annotationPersistence.ts) is saved
+        // with data.cachedStats stripped to {} (its old target key could never match this
+        // session's), relying on invalidated: true to make the tool recompute it the moment the
+        // annotation is actually rendered -- but that render pass itself fires no
+        // ANNOTATION_ADDED/MODIFIED event, so refreshMeasurements() (which only runs on those)
+        // never picks up the freshly computed value. Without this, the panel showed a permanent
+        // "—" for every restored measurement the user hadn't personally touched yet in this
+        // session (found live via this app's own Playwright verification of the reload/restore
+        // path). ANNOTATION_RENDERED fires on this element each real render pass -- the same
+        // "something changed, resync" signal CAMERA_MODIFIED/VOI_MODIFIED above already are.
+        const onAnnotationRendered = () => refreshMeasurements();
+        element.addEventListener(cornerstoneTools.Enums.Events.ANNOTATION_RENDERED, onAnnotationRendered);
 
         // A native listener, not React's onMouseMove -- Cornerstone3D's own rendering/tools setup
         // on this element (independent of which tool, if any, is active) keeps React's synthetic
@@ -281,6 +294,7 @@ export default function ViewportMPR({ slotId, seriesInstanceUID, kind, active, o
           element.removeEventListener(Enums.Events.VOLUME_NEW_IMAGE, updateSlice);
           element.removeEventListener(Enums.Events.CAMERA_MODIFIED, updateSlice);
           element.removeEventListener(Enums.Events.VOI_MODIFIED, updateSlice);
+          element.removeEventListener(cornerstoneTools.Enums.Events.ANNOTATION_RENDERED, onAnnotationRendered);
           element.removeEventListener('mousemove', onPointerMove);
           element.removeEventListener('mouseleave', onPointerLeave);
           broadcastSlabDrivingState(kind, found.series.seriesInstanceUID, null);

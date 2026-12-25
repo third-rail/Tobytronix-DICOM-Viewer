@@ -45,10 +45,23 @@ describe('serializeAnnotations', () => {
         annotationUID: 'uid-1',
         toolName: 'Length',
         seriesInstanceUID: 'series-1',
-        data: { cachedStats: { t: { length: 10, unit: 'mm' } } },
+        // cachedStats is stripped, not kept -- see the next test.
+        data: { cachedStats: {} },
         metadata: { toolName: 'Length', seriesInstanceUID: 'series-1' },
       },
     ]);
+  });
+
+  it('strips data.cachedStats rather than saving it, since its keys are tied to this session’s imageId/volumeId and can never match a future one', () => {
+    getAllAnnotations.mockReturnValue([
+      {
+        annotationUID: 'uid-1',
+        metadata: { toolName: 'Length', seriesInstanceUID: 'series-1' },
+        data: { handles: { points: [] }, cachedStats: { 'volumeId:abc': { length: 42, unit: 'mm' } } },
+      },
+    ]);
+    const [entry] = serializeAnnotations([]);
+    expect(entry.data).toEqual({ handles: { points: [] }, cachedStats: {} });
   });
 
   it('drops navigation annotations (e.g. Crosshairs) that are not real measurements', () => {

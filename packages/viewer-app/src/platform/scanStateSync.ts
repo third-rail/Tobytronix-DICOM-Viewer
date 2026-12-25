@@ -45,8 +45,12 @@ export function flushPersistScanState(): Promise<void> {
 
 /** A manual reload (F5/Ctrl+R) or closing the tab bypasses every in-app action that already calls
  *  flushPersistScanState() (the "Update available" button, closing the study) -- without this,
- *  whatever changed in the last debounce window before that reload is silently lost, which is
- *  exactly what made Toby's measurements/slice position look like they were never saved at all.
+ *  whatever changed in the last debounce window before that reload is silently lost. This is a
+ *  real, separate gap (caught and fixed here), but it was NOT why Toby's measurements went
+ *  missing -- that turned out to be annotations never carrying a seriesInstanceUID at all (see
+ *  measurementsSync.ts's tagAnnotationSeries and annotationPersistence.ts), which drops them at
+ *  save time regardless of timing. This debounce gap most likely does explain the reported
+ *  slice-position drift being a few scrolls behind, though.
  *  'pagehide' (not 'beforeunload', which can't reliably await an async IndexedDB write either, but
  *  adds an unwanted "leave site?" prompt on some browsers) fires on every navigation away,
  *  including a reload -- best-effort, since no page-unload hook can guarantee an async write

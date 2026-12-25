@@ -84,7 +84,9 @@ export function toMeasurement(annotation: Annotation): Measurement | null {
   };
 }
 
-function refreshMeasurements() {
+// Exported so ViewportMPR.tsx/Viewport2D.tsx can call this directly on their own element's
+// ANNOTATION_RENDERED event (see their own comment on that listener for why).
+export function refreshMeasurements() {
   const all = cornerstoneTools.annotation.state.getAllAnnotations();
   const measurements = all.map(toMeasurement).filter((m): m is Measurement => m !== null);
   useViewerStore.getState().setMeasurements(measurements);
