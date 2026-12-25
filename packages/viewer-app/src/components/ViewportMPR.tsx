@@ -15,6 +15,7 @@ import { getPixelValueAtCanvasPos, type PixelReadout } from '../cornerstone/pixe
 import { computeScreenOffsetMm, type ScreenOffsetMm } from '../cornerstone/positionReadout';
 import { broadcastSlabDrivingState } from '../platform/popoutChannel';
 import { schedulePersistScanState } from '../platform/scanStateSync';
+import { scrollToSliceIndex } from '../cornerstone/sliceNavigation';
 import { useViewerStore, findSeries } from '../state/store';
 import type { ViewportKind } from '../state/store';
 import { IconResetView } from './icons';
@@ -114,8 +115,7 @@ export default function ViewportMPR({ slotId, seriesInstanceUID, kind, active, o
     // CrosshairsTool itself always pairs with COMPOSITE, not AVERAGE or MIP.
     viewport.setBlendMode(Enums.BlendModes.COMPOSITE);
     viewport.setProperties({ voiRange: originalVoiRangeRef.current, invert: false });
-    const delta = originalSliceIndexRef.current - viewport.getSliceIndex();
-    if (delta !== 0) scrollNative(viewport, delta);
+    scrollToSliceIndex(() => viewport.getSliceIndex(), (d) => scrollNative(viewport, d), originalSliceIndexRef.current);
     useViewerStore.getState().forgetSeriesView(found.series.seriesInstanceUID, kind);
     schedulePersistScanState();
     viewport.render();
@@ -185,8 +185,12 @@ export default function ViewportMPR({ slotId, seriesInstanceUID, kind, active, o
         }
         const rememberedSliceIndex = memory?.sliceIndexByPlane?.[kind];
         if (rememberedSliceIndex !== undefined) {
-          const delta = rememberedSliceIndex - viewport.getSliceIndex();
-          if (delta !== 0) scrollNative(viewport, delta);
+          scrollToSliceIndex(() => viewport.getSliceIndex(), (d) => scrollNative(viewport, d), rememberedSliceIndex);
+        }
+        const rememberedSlab = memory?.slabByPlane?.[kind];
+        if (rememberedSlab) {
+          viewport.setSlabThickness(rememberedSlab.thicknessMm);
+          viewport.setBlendMode(rememberedSlab.blendMode);
         }
         viewport.render();
 
@@ -208,16 +212,21 @@ export default function ViewportMPR({ slotId, seriesInstanceUID, kind, active, o
             count: viewport.getNumberOfSlices() ?? volume.numFrames ?? 0,
           });
           setEdgeLabels(computeEdgeOrientationLabels(camera));
+          const thicknessMm = viewport.getSlabThickness();
+          const blendMode = viewport.getBlendMode();
+          const slabActive = thicknessMm > SLAB_ACTIVE_THRESHOLD_MM;
           useViewerStore.getState().rememberSeriesView(found.series.seriesInstanceUID, kind, {
             voiRange: viewport.getProperties()?.voiRange,
             sliceIndex: viewport.getSliceIndex(),
+            // Only remembered once it's a real, user-set slab (not the library's near-zero
+            // default) -- a plane that was never thickened should restore back to default, not a
+            // stale "thin slab" reading.
+            slab: slabActive ? { thicknessMm, blendMode } : undefined,
           });
           schedulePersistScanState();
           setSlotInverted(slotId, viewport.getProperties()?.invert ?? false);
 
-          const thicknessMm = viewport.getSlabThickness();
-          if (thicknessMm > SLAB_ACTIVE_THRESHOLD_MM) {
-            const blendMode = viewport.getBlendMode();
+          if (slabActive) {
             setSlabInfo({ label: BLEND_MODE_LABEL[blendMode] ?? 'Blend', thicknessMm });
           } else {
             setSlabInfo(null);

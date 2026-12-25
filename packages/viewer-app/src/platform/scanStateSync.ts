@@ -2,10 +2,11 @@ import { useViewerStore } from '../state/store';
 import { serializeAnnotations } from '../cornerstone/annotationPersistence';
 import { saveScanState } from './scanState';
 
-const PERSIST_DEBOUNCE_MS = 1000;
+const PERSIST_DEBOUNCE_MS = 300;
 
 let timer: ReturnType<typeof setTimeout> | undefined;
 let pending: Promise<void> | undefined;
+let unloadFlushInstalled = false;
 
 function persistNow(): Promise<void> {
   const { currentHistoryEntryId, seriesViewMemory, studies } = useViewerStore.getState();
@@ -22,6 +23,7 @@ function persistNow(): Promise<void> {
  *  the File System Access API), since there's nothing to key the saved state under. */
 export function schedulePersistScanState() {
   if (useViewerStore.getState().currentHistoryEntryId === null) return;
+  installUnloadFlush();
   if (timer) clearTimeout(timer);
   timer = setTimeout(() => {
     timer = undefined;
@@ -30,8 +32,8 @@ export function schedulePersistScanState() {
 }
 
 /** Flushes any pending debounced save immediately -- call before an action that discards the
- *  in-memory state (closing the study, reloading for an update), so nothing from the last second
- *  before that action is lost. */
+ *  in-memory state (closing the study, reloading for an update), so nothing from just before
+ *  that action is lost. */
 export function flushPersistScanState(): Promise<void> {
   if (timer) {
     clearTimeout(timer);
@@ -39,4 +41,23 @@ export function flushPersistScanState(): Promise<void> {
     pending = persistNow();
   }
   return pending ?? Promise.resolve();
+}
+
+/** A manual reload (F5/Ctrl+R) or closing the tab bypasses every in-app action that already calls
+ *  flushPersistScanState() (the "Update available" button, closing the study) -- without this,
+ *  whatever changed in the last debounce window before that reload is silently lost, which is
+ *  exactly what made Toby's measurements/slice position look like they were never saved at all.
+ *  'pagehide' (not 'beforeunload', which can't reliably await an async IndexedDB write either, but
+ *  adds an unwanted "leave site?" prompt on some browsers) fires on every navigation away,
+ *  including a reload -- best-effort, since no page-unload hook can guarantee an async write
+ *  finishes, but it gives the pending save a chance to start instead of never trying at all.
+ *  Installed lazily (once persistence is actually relevant) rather than unconditionally at module
+ *  load, since a pop-out window's own JS realm also loads this module but never has anything of
+ *  its own to flush. */
+function installUnloadFlush() {
+  if (unloadFlushInstalled || typeof window === 'undefined') return;
+  unloadFlushInstalled = true;
+  window.addEventListener('pagehide', () => {
+    void flushPersistScanState();
+  });
 }
