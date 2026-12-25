@@ -593,7 +593,7 @@ export default function Viewport3D({ slotId, seriesInstanceUID, active, onActiva
       for (const plane of SLAB_SYNC_PLANES) {
         if (actors[plane.id]) continue;
         const entry = createVolumeSliceActor(sourceVolume.imageData, voiRange);
-        setVolumeSliceOpacity(entry.actor, slicesOpacityRef.current);
+        setVolumeSliceOpacity(entry, slicesOpacityRef.current);
         entry.actor.setVisibility(false);
         actors[plane.id] = entry;
         viewport.addActor({ uid: `slice3d-${plane.id}`, actor: entry.actor });
@@ -620,7 +620,7 @@ export default function Viewport3D({ slotId, seriesInstanceUID, active, onActiva
             const last = lastGeometry[plane.id];
             const unchanged = !!last && pointEquals(last.focalPoint, focalPoint) && pointEquals(last.viewPlaneNormal, viewPlaneNormal);
             if (!unchanged) {
-              updateVolumeSlicePlane(entry.plane, focalPoint, viewPlaneNormal);
+              updateVolumeSlicePlane(entry, focalPoint, viewPlaneNormal);
               lastGeometry[plane.id] = { focalPoint, viewPlaneNormal };
               anyChanged = true;
             }
@@ -651,8 +651,14 @@ export default function Viewport3D({ slotId, seriesInstanceUID, active, onActiva
       }
       renderingEngine.renderViewport(viewportId);
     };
+    // `found` is deliberately left out here (see the Slab Match effect above, which uses the same
+    // seriesInstanceUID/status/viewportId dependency set without it): findSeries() returns a new
+    // object every render, so including it reran this effect on every render -- and since the
+    // effect's own requestSlabDrivingStateRefresh() call makes every MPR pane call
+    // rememberSeriesView() (writing a new voiRange object to the store), which this component
+    // subscribes to reactively, that was an infinite render loop, not just a wasteful rebuild.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [slicesOn, status, viewportId, seriesInstanceUID, found]);
+  }, [slicesOn, status, viewportId, seriesInstanceUID]);
 
   // Applies an opacity change to the slice actors live, without tearing down/rebuilding them --
   // the effect above only runs when slicesOn (or the series/viewport) changes.
@@ -660,7 +666,7 @@ export default function Viewport3D({ slotId, seriesInstanceUID, active, onActiva
     if (!slicesOn || status !== 'ready') return;
     for (const plane of SLAB_SYNC_PLANES) {
       const entry = sliceActorsRef.current[plane.id];
-      if (entry) setVolumeSliceOpacity(entry.actor, slicesOpacity);
+      if (entry) setVolumeSliceOpacity(entry, slicesOpacity);
     }
     getOrCreateRenderingEngine().renderViewport(viewportId);
   }, [slicesOpacity, slicesOn, status, viewportId]);
