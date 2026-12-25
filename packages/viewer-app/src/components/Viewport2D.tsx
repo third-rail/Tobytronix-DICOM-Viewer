@@ -7,6 +7,7 @@ import { STACK_TOOL_GROUP_ID } from '../cornerstone/toolGroups';
 import { registerViewportControls } from '../cornerstone/activeViewportControls';
 import { canvasPixelsPerMm, computeScaleBar, type ScaleBarResult } from '../cornerstone/scaleBar';
 import { getPixelValueAtCanvasPos } from '../cornerstone/pixelValueReadout';
+import { schedulePersistScanState } from '../platform/scanStateSync';
 import { useViewerStore, findSeries } from '../state/store';
 import type { DicomSeries, DicomStudy } from '../types/dicom';
 import CineControls from './CineControls';
@@ -59,6 +60,7 @@ export default function Viewport2D({ slotId, seriesInstanceUID, active, onActiva
     viewport.setProperties({ voiRange: originalVoiRangeRef.current, invert: false });
     viewport.setImageIdIndex(0);
     useViewerStore.getState().forgetSeriesView(found.series.seriesInstanceUID, 'stack');
+    schedulePersistScanState();
     viewport.render();
   }
 
@@ -165,6 +167,7 @@ export default function Viewport2D({ slotId, seriesInstanceUID, active, onActiva
             voiRange: props.voiRange,
             sliceIndex: vp.getCurrentImageIdIndex(),
           });
+          schedulePersistScanState();
           setSlotInverted(slotId, props.invert ?? false);
         }
 

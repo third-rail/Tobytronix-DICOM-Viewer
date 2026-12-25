@@ -130,6 +130,12 @@ interface ViewerState {
 
   seriesViewMemory: Record<string, SeriesViewMemory>;
 
+  /** The scan-history entry (see platform/scanHistory.ts) the currently loaded studies were
+   *  opened from, if any -- null when there's nothing to key saved window/level/measurements
+   *  under (Electron, a browser without the File System Access API, or a pop-out window, which
+   *  never sets this and so never persists over the main window's own saved state). */
+  currentHistoryEntryId: string | null;
+
   /** A pending Arrow-annotation label prompt, shown by ArrowLabelPrompt -- not window.prompt(),
    * which Electron's renderer doesn't implement (it's a no-op there), and which can be silently
    * dismissed by a browser's popup/dialog suppression. Null when no prompt is open. */
@@ -173,6 +179,12 @@ interface ViewerState {
    * loaded defaults -- leaves the shared voiRange and every other plane's remembered slice alone. */
   forgetSeriesView: (seriesInstanceUID: string, kind: ViewportKind) => void;
 
+  setCurrentHistoryEntryId: (id: string | null) => void;
+  /** Merges a reopened scan's saved per-series view memory back in -- only for series actually
+   * present in `studies`, so memory for a series that's no longer there (a different selection
+   * than expected) never lingers. Called once, right after the reopened files finish loading. */
+  restoreSeriesViewMemory: (memory: Record<string, SeriesViewMemory>, studies: DicomStudy[]) => void;
+
   /** Opens the Arrow label prompt; resolve is called with the typed text, or null if cancelled. */
   requestArrowLabel: (initialValue: string, resolve: (value: string | null) => void) => void;
   /** Closes the Arrow label prompt, resolving its pending promise with the given value. */
@@ -203,6 +215,8 @@ export const useViewerStore = create<ViewerState>((set, get) => ({
 
   seriesViewMemory: {},
 
+  currentHistoryEntryId: null,
+
   arrowLabelRequest: null,
 
   setLoading: (loading) => set({ isLoading: loading }),
@@ -228,6 +242,7 @@ export const useViewerStore = create<ViewerState>((set, get) => ({
       isLoading: false,
       measurements: [],
       seriesViewMemory: {},
+      currentHistoryEntryId: null,
       slots: buildSlotsForLayout(state.layout),
       activeSlotId: 'slot-0',
     })),
@@ -324,6 +339,14 @@ export const useViewerStore = create<ViewerState>((set, get) => ({
           [seriesInstanceUID]: { voiRange: existing.voiRange, sliceIndexByPlane: restSlices },
         },
       };
+    }),
+
+  setCurrentHistoryEntryId: (id) => set({ currentHistoryEntryId: id }),
+  restoreSeriesViewMemory: (memory, studies) =>
+    set((state) => {
+      const present = new Set(studies.flatMap((study) => study.series.map((series) => series.seriesInstanceUID)));
+      const filtered = Object.fromEntries(Object.entries(memory).filter(([seriesInstanceUID]) => present.has(seriesInstanceUID)));
+      return { seriesViewMemory: { ...state.seriesViewMemory, ...filtered } };
     }),
 
   requestArrowLabel: (initialValue, resolve) => set({ arrowLabelRequest: { initialValue, resolve } }),

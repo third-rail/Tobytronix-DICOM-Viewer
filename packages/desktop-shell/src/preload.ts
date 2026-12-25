@@ -11,4 +11,7 @@ contextBridge.exposeInMainWorld('dicomViewer', {
     ipcRenderer.on('app:open-path', (_event, file) => callback(file)),
   onOpenFiles: (callback: (files: { name: string; data: Uint8Array }[]) => void) =>
     ipcRenderer.on('app:open-files', (_event, files) => callback(files)),
+  listRecents: () => ipcRenderer.invoke('dicomViewer:listRecents'),
+  openRecent: (path: string) => ipcRenderer.invoke('dicomViewer:openRecent', path),
+  removeRecent: (path: string) => ipcRenderer.invoke('dicomViewer:removeRecent', path),
 });

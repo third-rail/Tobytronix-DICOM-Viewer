@@ -135,10 +135,41 @@ input {
   gap: 12px;
 }
 
-.empty-state-recent {
+.empty-state-history {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 480px;
+  width: 100%;
+}
+
+.empty-state-history-title {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-dim);
+  margin-bottom: 2px;
+}
+
+.empty-state-history-item {
   display: flex;
   align-items: center;
   gap: 8px;
+  justify-content: space-between;
+}
+
+.empty-state-history-item > button:first-child {
+  flex: 1;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.empty-state-history-time {
+  font-size: 11px;
+  color: var(--text-dim);
+  white-space: nowrap;
 }
 
 .empty-state-forget {

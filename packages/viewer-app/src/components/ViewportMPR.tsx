@@ -14,6 +14,7 @@ import { computeEdgeOrientationLabels, type EdgeOrientationLabels } from '../cor
 import { getPixelValueAtCanvasPos, type PixelReadout } from '../cornerstone/pixelValueReadout';
 import { computeScreenOffsetMm, type ScreenOffsetMm } from '../cornerstone/positionReadout';
 import { broadcastSlabDrivingState } from '../platform/popoutChannel';
+import { schedulePersistScanState } from '../platform/scanStateSync';
 import { useViewerStore, findSeries } from '../state/store';
 import type { ViewportKind } from '../state/store';
 import { IconResetView } from './icons';
@@ -116,6 +117,7 @@ export default function ViewportMPR({ slotId, seriesInstanceUID, kind, active, o
     const delta = originalSliceIndexRef.current - viewport.getSliceIndex();
     if (delta !== 0) scrollNative(viewport, delta);
     useViewerStore.getState().forgetSeriesView(found.series.seriesInstanceUID, kind);
+    schedulePersistScanState();
     viewport.render();
   }
 
@@ -210,6 +212,7 @@ export default function ViewportMPR({ slotId, seriesInstanceUID, kind, active, o
             voiRange: viewport.getProperties()?.voiRange,
             sliceIndex: viewport.getSliceIndex(),
           });
+          schedulePersistScanState();
           setSlotInverted(slotId, viewport.getProperties()?.invert ?? false);
 
           const thicknessMm = viewport.getSlabThickness();
