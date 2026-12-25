@@ -17,6 +17,7 @@ import ViewportGrid from './ViewportGrid';
 import PopoutView from './PopoutView';
 import VersionLabel from './VersionLabel';
 import ArrowLabelPrompt from './ArrowLabelPrompt';
+import ShortcutsOverlay from './ShortcutsOverlay';
 
 export default function App() {
   const studies = useViewerStore((s) => s.studies);
@@ -61,6 +62,7 @@ export default function App() {
       <>
         <EmptyState />
         <VersionLabel floating />
+        <ShortcutsOverlay />
       </>
     );
   }
@@ -74,6 +76,7 @@ export default function App() {
         {rightPanelOpen && <RightPanel />}
       </div>
       <ArrowLabelPrompt />
+      <ShortcutsOverlay />
     </div>
   );
 }

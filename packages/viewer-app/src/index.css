@@ -1132,3 +1132,114 @@ body.resizing-panel {
   justify-content: center;
   color: var(--text-dim);
 }
+
+/* ---------- Shortcuts overlay ---------- */
+
+.shortcuts-button {
+  font-size: 11px;
+  font-weight: 600;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  border: 1px solid rgba(216, 230, 255, 0.35);
+  background: transparent;
+  color: rgba(216, 230, 255, 0.65);
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.shortcuts-button:hover {
+  background: rgba(110, 168, 254, 0.2);
+  color: #cfe0ff;
+}
+
+.shortcuts-overlay-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 100;
+}
+
+.shortcuts-overlay {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  background: var(--bg-2);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 18px 22px;
+  width: 520px;
+  max-width: 90vw;
+  max-height: 80vh;
+  overflow-y: auto;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+}
+
+.shortcuts-overlay-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.shortcuts-overlay-header h2 {
+  font-size: 15px;
+  margin: 0;
+}
+
+.shortcuts-overlay-close {
+  background: transparent;
+  border: 0;
+  color: var(--text-dim);
+  font-size: 14px;
+  cursor: pointer;
+  padding: 2px 6px;
+}
+
+.shortcuts-overlay-close:hover {
+  color: var(--text);
+}
+
+.shortcuts-overlay-section h3 {
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-dim);
+  margin: 0 0 6px;
+}
+
+.shortcuts-overlay-section table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.shortcuts-overlay-section td {
+  font-size: 13px;
+  padding: 4px 0;
+  vertical-align: top;
+}
+
+.shortcuts-overlay-keys {
+  white-space: nowrap;
+  padding-right: 16px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.shortcuts-overlay-tag {
+  display: inline-block;
+  margin-left: 8px;
+  font-size: 10px;
+  font-weight: 500;
+  text-transform: none;
+  color: var(--text-dim);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  padding: 0 4px;
+}

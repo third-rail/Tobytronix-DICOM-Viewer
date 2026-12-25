@@ -12,6 +12,8 @@ import { undoLastMeasurement, redoLastMeasurement } from './measurementHistory';
  *                          pane)
  *   Ctrl+Z / Ctrl+Y       — undo/redo a measurement add/move/resize/delete/text-edit (not scoped
  *                          to the active slot -- measurements aren't tied to one viewport)
+ *   ?                    — toggle the shortcuts overlay (ShortcutsOverlay.tsx); unlike the rest
+ *                          of these, this one doesn't need an active viewport
  *
  * Both toggleCine and scroll wire up for the 2D stack and MPR panes alike; the MPR panes also
  * layer their own crosshairs-driven navigation on top of scroll.
@@ -44,8 +46,8 @@ function switchSeries(direction: 1 | -1) {
 function handleKeyDown(event: KeyboardEvent) {
   if (isEditableTarget(event.target)) return;
 
-  // Not scoped to activeSlotId: measurements aren't tied to one viewport, and this should work
-  // the same way the toolbar's Undo/Redo buttons do.
+  // Neither of these is scoped to activeSlotId: measurements aren't tied to one viewport, and
+  // the shortcuts overlay should open with no study loaded at all.
   if (event.ctrlKey && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'z') {
     event.preventDefault();
     undoLastMeasurement();
@@ -54,6 +56,11 @@ function handleKeyDown(event: KeyboardEvent) {
   if (event.ctrlKey && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'y') {
     event.preventDefault();
     redoLastMeasurement();
+    return;
+  }
+  if (event.key === '?') {
+    event.preventDefault();
+    useViewerStore.getState().toggleShortcuts();
     return;
   }
 
