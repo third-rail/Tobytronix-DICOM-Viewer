@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Types } from '@cornerstonejs/core';
-import { getOrbitAxes, orbitCamera } from './volumeRotation';
+import { getOrbitAxes, orbitCamera, tumbleWeights } from './volumeRotation';
 
 function fakeViewport(camera: Types.ICamera): Types.IVolumeViewport {
   let current = camera;
@@ -65,5 +65,41 @@ describe('orbitCamera', () => {
     expect(camera.position?.[0]).toBeCloseTo(5);
     expect(camera.position?.[2]).toBeCloseTo(-10);
     expect(camera.focalPoint).toEqual([5, 0, 0]);
+  });
+});
+
+describe('tumbleWeights', () => {
+  it('starts spinning purely around the up axis', () => {
+    const { upWeight, rightWeight } = tumbleWeights(0);
+    expect(upWeight).toBeCloseTo(1);
+    expect(rightWeight).toBeCloseTo(0);
+  });
+
+  it('never lets the combined rotation speed drop toward zero, across several minutes', () => {
+    // Regression test: the original implementation combined two independent, unrelated
+    // sinusoids (cos(0.5t) and sin(0.33t)) whose zero crossings drift into near-coincidence
+    // every ~19s of elapsed time -- at that moment the combined speed collapses toward zero and
+    // then both weights flip sign together, which looks like the model stopping and reversing.
+    for (let t = 0; t <= 300; t += 0.05) {
+      const { upWeight, rightWeight } = tumbleWeights(t);
+      const magnitudeSquared = upWeight * upWeight + rightWeight * rightWeight;
+      expect(magnitudeSquared).toBeCloseTo(1, 9);
+    }
+  });
+
+  it('keeps the blend wandering rather than precessing at one fixed rate', () => {
+    // The angle's own rate of advance must stay positive (so it never reverses) but must vary
+    // over time (so it isn't just a plain, uniformly-repeating cone).
+    const angleAt = (t: number) => Math.atan2(tumbleWeights(t).rightWeight, tumbleWeights(t).upWeight);
+    const rates: number[] = [];
+    const dt = 0.01;
+    for (let t = 0; t < 40; t += 1) {
+      const unwrapped = angleAt(t + dt) - angleAt(t);
+      // atan2 wraps at +/-pi; over a tiny dt the true delta is small, so unwrap it.
+      const delta = unwrapped > Math.PI ? unwrapped - 2 * Math.PI : unwrapped < -Math.PI ? unwrapped + 2 * Math.PI : unwrapped;
+      rates.push(delta / dt);
+    }
+    expect(rates.every((r) => r > 0)).toBe(true);
+    expect(Math.max(...rates) - Math.min(...rates)).toBeGreaterThan(0.1);
   });
 });
