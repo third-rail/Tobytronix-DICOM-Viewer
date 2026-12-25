@@ -30,6 +30,8 @@ export const SHORTCUT_SECTIONS: ShortcutSection[] = [
       { keys: 'Page Up / Page Down', description: 'Step to the previous/next slice in the active viewport' },
       { keys: '\u2190 / \u2192 (left/right arrow)', description: "Switch the active viewport to the previous/next series in its study" },
       { keys: 'Space', description: 'Play or pause auto-advance on the active viewport' },
+      { keys: 'Ctrl+Z', description: 'Undo the last measurement add, move, resize, delete, or text edit' },
+      { keys: 'Ctrl+Y', description: 'Redo the last undone measurement change' },
       { keys: '?', description: 'Show or hide this list' },
       { keys: 'Ctrl+O', description: 'Open files', desktopOnly: true },
       { keys: 'Ctrl+Shift+O', description: 'Open a folder or ZIP', desktopOnly: true },

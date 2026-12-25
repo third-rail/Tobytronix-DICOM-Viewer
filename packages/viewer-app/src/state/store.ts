@@ -126,6 +126,13 @@ interface ViewerState {
    * switches, the same way Crosshairs' own on/off state works. */
   readoutEnabled: boolean;
 
+  /** Whether there's a measurement add/move/resize/delete/text-edit step to undo or redo --
+   * mirrored from measurementHistory.ts's own stacks (kept outside the store, since they hold
+   * raw annotation snapshots) purely so the toolbar's Undo/Redo buttons can reactively enable
+   * and disable. */
+  canUndoMeasurement: boolean;
+  canRedoMeasurement: boolean;
+
   /** Whether the keyboard/mouse shortcuts overlay (see ShortcutsOverlay.tsx) is shown. */
   shortcutsOpen: boolean;
 
@@ -170,6 +177,7 @@ interface ViewerState {
   setRightPanelWidth: (width: number) => void;
 
   setMeasurements: (measurements: Measurement[]) => void;
+  setMeasurementHistoryAvailability: (canUndo: boolean, canRedo: boolean) => void;
 
   /** Merges a patch into a series' remembered view (window/level, slice) -- called as the user
    * changes either, so re-selecting the series later restores them. `kind` is the plane doing the
@@ -216,6 +224,9 @@ export const useViewerStore = create<ViewerState>((set, get) => ({
   rightPanelWidth: loadStoredPanelWidths().right,
   readoutEnabled: true,
   shortcutsOpen: false,
+
+  canUndoMeasurement: false,
+  canRedoMeasurement: false,
 
   measurements: [],
 
@@ -318,6 +329,8 @@ export const useViewerStore = create<ViewerState>((set, get) => ({
     }),
 
   setMeasurements: (measurements) => set({ measurements }),
+  setMeasurementHistoryAvailability: (canUndo, canRedo) =>
+    set({ canUndoMeasurement: canUndo, canRedoMeasurement: canRedo }),
 
   rememberSeriesView: (seriesInstanceUID, kind, patch) =>
     set((state) => {
