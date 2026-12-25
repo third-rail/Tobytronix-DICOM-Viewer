@@ -11,6 +11,7 @@ export default function VersionLabel({ floating }: Props) {
   const latest = useUpdateAvailable();
   const hasOpenStudies = useViewerStore((s) => s.studies.length > 0);
   const canRestoreOnReopen = useViewerStore((s) => s.currentHistoryEntryId !== null);
+  const toggleShortcuts = useViewerStore((s) => s.toggleShortcuts);
 
   const handleUpdateClick = () => {
     if (hasOpenStudies) {
@@ -28,6 +29,14 @@ export default function VersionLabel({ floating }: Props) {
 
   return (
     <div className={`version-label-group ${floating ? 'version-label-floating' : ''}`}>
+      <button
+        type="button"
+        className="shortcuts-button"
+        onClick={toggleShortcuts}
+        title="Keyboard and mouse shortcuts (press ? to toggle)"
+      >
+        ?
+      </button>
       <div className="version-label" title="Build version">
         {__APP_VERSION_LABEL__}
       </div>
