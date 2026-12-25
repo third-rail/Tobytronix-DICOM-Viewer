@@ -1,5 +1,6 @@
 import { useViewerStore, findSeries } from '../state/store';
 import { getViewportControls } from './activeViewportControls';
+import { undoLastMeasurement, redoLastMeasurement } from './measurementHistory';
 
 /**
  * Global reading-room shortcuts, scoped to the active viewport slot:
@@ -9,6 +10,8 @@ import { getViewportControls } from './activeViewportControls';
  *                          step through (a multiframe series' CineControls, or a regular
  *                          multi-instance series' SliceScrubber, in either the 2D stack or an MPR
  *                          pane)
+ *   Ctrl+Z / Ctrl+Y       — undo/redo a measurement add/move/resize/delete/text-edit (not scoped
+ *                          to the active slot -- measurements aren't tied to one viewport)
  *   ?                    — toggle the shortcuts overlay (ShortcutsOverlay.tsx); unlike the rest
  *                          of these, this one doesn't need an active viewport
  *
@@ -43,6 +46,18 @@ function switchSeries(direction: 1 | -1) {
 function handleKeyDown(event: KeyboardEvent) {
   if (isEditableTarget(event.target)) return;
 
+  // Neither of these is scoped to activeSlotId: measurements aren't tied to one viewport, and
+  // the shortcuts overlay should open with no study loaded at all.
+  if (event.ctrlKey && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'z') {
+    event.preventDefault();
+    undoLastMeasurement();
+    return;
+  }
+  if (event.ctrlKey && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'y') {
+    event.preventDefault();
+    redoLastMeasurement();
+    return;
+  }
   if (event.key === '?') {
     event.preventDefault();
     useViewerStore.getState().toggleShortcuts();

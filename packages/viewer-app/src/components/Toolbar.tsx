@@ -10,6 +10,7 @@ import { exportActiveViewportAsPdf } from '../export/pdfReport';
 import { exportMeasurementsJson } from '../export/annotationExport';
 import { applyWindowPreset, windowPresetsForModality } from '../cornerstone/windowPresets';
 import { toggleInvertForSlot } from '../cornerstone/invert';
+import { undoLastMeasurement, redoLastMeasurement } from '../cornerstone/measurementHistory';
 import {
   IconAngle,
   IconArrow,
@@ -26,6 +27,8 @@ import {
   IconPanelLeft,
   IconPanelRight,
   IconReadout,
+  IconRedo,
+  IconUndo,
   IconWindowLevel,
   IconZoom,
 } from './icons';
@@ -137,6 +140,8 @@ export default function Toolbar() {
   const isActiveInverted = !!activeSlotId && (invertedSlotIds[activeSlotId] ?? false);
   const readoutEnabled = useViewerStore((s) => s.readoutEnabled);
   const toggleReadout = useViewerStore((s) => s.toggleReadout);
+  const canUndoMeasurement = useViewerStore((s) => s.canUndoMeasurement);
+  const canRedoMeasurement = useViewerStore((s) => s.canRedoMeasurement);
 
   // Crosshairs is the only toolbar tool that's a real on/off toggle rather than a straight pick
   // from the list -- every other tool is "radio button" style (picking one always just makes it
@@ -235,6 +240,20 @@ export default function Toolbar() {
             />
           );
         })}
+        <ToolButton
+          icon={<IconUndo />}
+          label="Undo"
+          disabled={!canUndoMeasurement}
+          onClick={undoLastMeasurement}
+          title="Undo the last measurement change (Ctrl+Z)"
+        />
+        <ToolButton
+          icon={<IconRedo />}
+          label="Redo"
+          disabled={!canRedoMeasurement}
+          onClick={redoLastMeasurement}
+          title="Redo the last undone measurement change (Ctrl+Y)"
+        />
       </div>
 
       <div className="toolbar-group toolbar-group-window" role="group" aria-label="Window presets">
