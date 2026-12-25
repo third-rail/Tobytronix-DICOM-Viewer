@@ -113,20 +113,6 @@ export default function ViewportMPR({ slotId, seriesInstanceUID, kind, active, o
     viewport.render();
   }
 
-  function handlePointerMove(event: React.MouseEvent<HTMLDivElement>) {
-    const viewport = viewportRef.current;
-    const element = elementRef.current;
-    if (!viewport || !element) return;
-    const rect = element.getBoundingClientRect();
-    const canvasPos: Types.Point2 = [event.clientX - rect.left, event.clientY - rect.top];
-    const readout = getPixelValueAtCanvasPos(viewport, canvasPos);
-    setPixelReadout(readout ? readout.value : null);
-  }
-
-  function handlePointerLeave() {
-    setPixelReadout(null);
-  }
-
   useEffect(() => {
     let cancelled = false;
 
@@ -224,12 +210,34 @@ export default function ViewportMPR({ slotId, seriesInstanceUID, kind, active, o
         element.addEventListener(Enums.Events.CAMERA_MODIFIED, updateSlice);
         element.addEventListener(Enums.Events.VOI_MODIFIED, updateSlice);
 
+        // A native listener, not React's onMouseMove -- Cornerstone3D's own rendering/tools setup
+        // on this element (independent of which tool, if any, is active) keeps React's synthetic
+        // "move"-type pointer events (onMouseMove/onPointerMove specifically -- onClick,
+        // onMouseOver and onWheel on this same element are unaffected) from ever reaching this
+        // component, even though the native DOM event itself reaches every ancestor, including the
+        // root container, perfectly normally. Listening on the DOM element directly sidesteps
+        // whatever in that interaction breaks React's own dispatch, and matches how every other
+        // Cornerstone event on this element (CAMERA_MODIFIED et al., just above) is already wired.
+        const onPointerMove = (event: MouseEvent) => {
+          const viewport = viewportRef.current;
+          if (!viewport) return;
+          const rect = element.getBoundingClientRect();
+          const canvasPos: Types.Point2 = [event.clientX - rect.left, event.clientY - rect.top];
+          const readout = getPixelValueAtCanvasPos(viewport, canvasPos);
+          setPixelReadout(readout ? readout.value : null);
+        };
+        const onPointerLeave = () => setPixelReadout(null);
+        element.addEventListener('mousemove', onPointerMove);
+        element.addEventListener('mouseleave', onPointerLeave);
+
         setStatus('ready');
 
         return () => {
           element.removeEventListener(Enums.Events.VOLUME_NEW_IMAGE, updateSlice);
           element.removeEventListener(Enums.Events.CAMERA_MODIFIED, updateSlice);
           element.removeEventListener(Enums.Events.VOI_MODIFIED, updateSlice);
+          element.removeEventListener('mousemove', onPointerMove);
+          element.removeEventListener('mouseleave', onPointerLeave);
           unregisterControls();
         };
       } catch (err) {
@@ -265,8 +273,6 @@ export default function ViewportMPR({ slotId, seriesInstanceUID, kind, active, o
     <div
       className={`viewport-pane ${active ? 'active' : ''}`}
       onClick={onActivate}
-      onMouseMove={handlePointerMove}
-      onMouseLeave={handlePointerLeave}
     >
       <div ref={elementRef} className="viewport-canvas-host" />
       {active && <div className="viewport-active-ring" />}
