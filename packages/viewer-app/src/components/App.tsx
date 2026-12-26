@@ -4,6 +4,7 @@ import { ensureCornerstoneInitialized } from '../cornerstone/init';
 import { createStackToolGroup, createMprToolGroup, createVolume3dToolGroup, setPrimaryTool, STACK_TOOL_GROUP_ID, MPR_TOOL_GROUP_ID } from '../cornerstone/toolGroups';
 import { ensureMeasurementsSync } from '../cornerstone/measurementsSync';
 import { ensureMeasurementHistory } from '../cornerstone/measurementHistory';
+import { ensurePopoutMeasurementSync } from '../cornerstone/popoutMeasurementSync';
 import { installKeyboardShortcuts } from '../cornerstone/keyboardShortcuts';
 import { listenForPopoutRequests } from '../platform/popoutChannel';
 import { isElectron } from '../platform/platform';
@@ -50,6 +51,11 @@ export default function App() {
       setPrimaryTool(MPR_TOOL_GROUP_ID, useViewerStore.getState().primaryTool);
       ensureMeasurementsSync();
       ensureMeasurementHistory();
+      // Runs in every window, including pop-outs: a pop-out-drawn measurement must reach the main
+      // window to be saved/undo-tracked there, and a main-window measurement must reach any open
+      // pop-out of the same series so it doesn't look stale. Called after ensureMeasurementsSync()
+      // so an annotation's seriesInstanceUID is already tagged by the time this broadcasts it.
+      ensurePopoutMeasurementSync();
       if (!popoutSlotId) {
         listenForPopoutRequests();
         // Shortcuts key off activeSlotId, which pop-out windows never set (their viewport uses

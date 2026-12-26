@@ -10,7 +10,7 @@ import { exportMeasurementsJson } from '../export/annotationExport';
 import { applyWindowPreset, windowPresetsForModality } from '../cornerstone/windowPresets';
 import { toggleInvertForSlot } from '../cornerstone/invert';
 import { undoLastMeasurement, redoLastMeasurement } from '../cornerstone/measurementHistory';
-import { ToolButton, TOOL_ICONS, TOOL_LABELS, TOOL_TOOLTIPS, VOI_CAPABLE_KINDS } from './toolbarShared';
+import { ToolButton, TOOL_ICONS, TOOL_LABELS, TOOL_TOOLTIPS, VOI_CAPABLE_KINDS, MEASUREMENT_TOOLS } from './toolbarShared';
 import {
   IconCloseStudy,
   IconExportData,
@@ -28,10 +28,6 @@ import VersionLabel from './VersionLabel';
 
 /** Tools that change how the image looks or is navigated, not tools that record a finding. */
 const VIEWING_TOOLS: PrimaryToolName[] = ['WindowLevel', 'Pan', 'Zoom', 'Crosshairs'];
-
-/** Tools that record a measurement or annotation, shown in the Measurements panel and exports.
-    RectangleROI is deliberately left off -- see the comment on ANNOTATION_TOOL_NAMES. */
-const MEASUREMENT_TOOLS: PrimaryToolName[] = ['Length', 'Angle', 'EllipticalROI', 'ArrowAnnotate'];
 
 const LAYOUTS: { id: LayoutPreset; label: string }[] = [
   { id: '1x1', label: '1×1' },
