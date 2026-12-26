@@ -3,7 +3,7 @@ import { setPrimaryTool, STACK_TOOL_GROUP_ID, MPR_TOOL_GROUP_ID } from '../corne
 import type { PrimaryToolName } from '../cornerstone/toolGroups';
 import { applyWindowPreset, windowPresetsForModality } from '../cornerstone/windowPresets';
 import { toggleInvertForSlot } from '../cornerstone/invert';
-import { ToolButton, TOOL_ICONS, TOOL_LABELS, TOOL_TOOLTIPS } from './toolbarShared';
+import { ToolButton, TOOL_ICONS, TOOL_LABELS, TOOL_TOOLTIPS, MEASUREMENT_TOOLS } from './toolbarShared';
 import { IconInvert } from './icons';
 
 interface Props {
@@ -80,6 +80,22 @@ export default function PopoutToolbar({ slotId, seriesInstanceUID }: Props) {
           onClick={() => toggleInvertForSlot(slotId)}
           title="Toggle negative (inverted grayscale)"
         />
+      </div>
+      <div className="toolbar-group toolbar-group-measure" role="group" aria-label="Measurement tools">
+        <span className="toolbar-group-label">Measure</span>
+        {MEASUREMENT_TOOLS.map((tool) => {
+          const Icon = TOOL_ICONS[tool];
+          return (
+            <ToolButton
+              key={tool}
+              icon={<Icon />}
+              label={TOOL_LABELS[tool]}
+              active={primaryTool === tool}
+              title={TOOL_TOOLTIPS[tool]}
+              onClick={() => handleToolSelect(tool)}
+            />
+          );
+        })}
       </div>
     </div>
   );

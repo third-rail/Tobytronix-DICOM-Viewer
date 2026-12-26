@@ -19,6 +19,11 @@ import {
 /** Slot kinds that are plain VOI-windowed views (window/level presets and invert both apply here) -- the 3D volume-render viewport uses a different, non-VOI rendering model instead. */
 export const VOI_CAPABLE_KINDS: ViewportKind[] = ['stack', 'mpr-axial', 'mpr-sagittal', 'mpr-coronal'];
 
+/** The tools that actually draw a measurement (see MEASUREMENT_TOOL_NAMES in measurementsSync.ts,
+ * which this mirrors minus CobbAngle/RectangleROI -- not toolbar-pickable in either toolbar).
+ * Shared so PopoutToolbar.tsx's own Measure group stays in lockstep with Toolbar.tsx's. */
+export const MEASUREMENT_TOOLS: PrimaryToolName[] = ['Length', 'Angle', 'EllipticalROI', 'ArrowAnnotate'];
+
 export const TOOL_LABELS: Record<PrimaryToolName, string> = {
   WindowLevel: 'Window/Level',
   Pan: 'Pan',

@@ -5,6 +5,7 @@ import type { ViewportKind } from '../state/store';
 import { VOI_CAPABLE_KINDS } from './toolbarShared';
 import PopoutToolbar from './PopoutToolbar';
 import Viewport2D from './Viewport2D';
+import ArrowLabelPrompt from './ArrowLabelPrompt';
 
 // Same reasoning as ViewportSlot: keep Cornerstone's volume-rendering code out of the bundle a
 // pop-out window loads until it's actually asked to show an MPR or 3D pane.
@@ -42,6 +43,14 @@ export default function PopoutView({ slotId }: { slotId: string }) {
             .getState()
             .restoreSeriesViewMemory({ [series.seriesInstanceUID]: viewMemory }, [localStudy]);
         }
+        // This window's own `slots` is otherwise left at its default buildSlotsForLayout('2x2')
+        // array, which has no entry for the fixed 'popout' slotId every pop-out viewport actually
+        // uses -- without this, tagAnnotationSeries() (measurementsSync.ts) can never resolve a
+        // seriesInstanceUID for anything drawn in this window, so nothing drawn here could ever be
+        // tagged, saved, or synced to the main window.
+        useViewerStore.setState({
+          slots: [{ id: 'popout', kind: kind as ViewportKind, seriesInstanceUID: series.seriesInstanceUID }],
+        });
         setResolved({ kind: kind as ViewportKind, seriesInstanceUID: series.seriesInstanceUID });
       })
       .catch((err) => setError(err.message));
@@ -86,6 +95,7 @@ export default function PopoutView({ slotId }: { slotId: string }) {
           <ViewportMPR {...commonProps} kind={resolved.kind} />
         </Suspense>
       )}
+      {showToolbar && <ArrowLabelPrompt />}
     </div>
   );
 }
