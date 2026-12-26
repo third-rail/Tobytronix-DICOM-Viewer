@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import type { Enums } from '@cornerstonejs/core';
 import type { DicomStudy, Measurement } from '../types/dicom';
 import type { PrimaryToolName } from '../cornerstone/toolGroups';
 
@@ -64,6 +65,10 @@ export interface SeriesViewMemory {
   voiRange?: { lower: number; upper: number };
   /** 0-based slice/frame index, keyed by the plane that remembered it. */
   sliceIndexByPlane: Partial<Record<ViewportKind, number>>;
+  /** A plane's own Crosshairs-driven slab thickness/blend mode, keyed the same way as
+   * sliceIndexByPlane (it's a per-plane property, not shared like voiRange) -- absent/undefined
+   * for a plane that's never had its slab thickened past the library's near-zero default. */
+  slabByPlane?: Partial<Record<ViewportKind, { thicknessMm: number; blendMode: Enums.BlendModes }>>;
 }
 
 export type LayoutPreset = '1x1' | '1x2' | '2x2' | '2x3' | 'mpr3d';
@@ -186,7 +191,11 @@ interface ViewerState {
   rememberSeriesView: (
     seriesInstanceUID: string,
     kind: ViewportKind,
-    patch: { voiRange?: SeriesViewMemory['voiRange']; sliceIndex?: number },
+    patch: {
+      voiRange?: SeriesViewMemory['voiRange'];
+      sliceIndex?: number;
+      slab?: { thicknessMm: number; blendMode: Enums.BlendModes };
+    },
   ) => void;
   /** Clears one plane's remembered slice index, e.g. when that pane is reset back to the image's
    * loaded defaults -- leaves the shared voiRange and every other plane's remembered slice alone. */
@@ -344,6 +353,7 @@ export const useViewerStore = create<ViewerState>((set, get) => ({
               patch.sliceIndex === undefined
                 ? (existing?.sliceIndexByPlane ?? {})
                 : { ...existing?.sliceIndexByPlane, [kind]: patch.sliceIndex },
+            slabByPlane: { ...existing?.slabByPlane, [kind]: patch.slab },
           },
         },
       };
@@ -354,10 +364,11 @@ export const useViewerStore = create<ViewerState>((set, get) => ({
       const existing = state.seriesViewMemory[seriesInstanceUID];
       if (!existing) return state;
       const { [kind]: _removed, ...restSlices } = existing.sliceIndexByPlane;
+      const { [kind]: _removedSlab, ...restSlabs } = existing.slabByPlane ?? {};
       return {
         seriesViewMemory: {
           ...state.seriesViewMemory,
-          [seriesInstanceUID]: { voiRange: existing.voiRange, sliceIndexByPlane: restSlices },
+          [seriesInstanceUID]: { voiRange: existing.voiRange, sliceIndexByPlane: restSlices, slabByPlane: restSlabs },
         },
       };
     }),

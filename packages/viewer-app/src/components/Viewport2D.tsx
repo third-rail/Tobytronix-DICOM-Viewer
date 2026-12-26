@@ -7,6 +7,7 @@ import { STACK_TOOL_GROUP_ID } from '../cornerstone/toolGroups';
 import { registerViewportControls } from '../cornerstone/activeViewportControls';
 import { canvasPixelsPerMm, computeScaleBar, type ScaleBarResult } from '../cornerstone/scaleBar';
 import { getPixelValueAtCanvasPos } from '../cornerstone/pixelValueReadout';
+import { refreshMeasurements } from '../cornerstone/measurementsSync';
 import { schedulePersistScanState } from '../platform/scanStateSync';
 import { useViewerStore, findSeries } from '../state/store';
 import type { DicomSeries, DicomStudy } from '../types/dicom';
@@ -175,11 +176,18 @@ export default function Viewport2D({ slotId, seriesInstanceUID, active, onActiva
         element.addEventListener(Enums.Events.STACK_NEW_IMAGE, onImageChanged);
         element.addEventListener(Enums.Events.VOI_MODIFIED, onImageChanged);
         element.addEventListener(Enums.Events.CAMERA_MODIFIED, onImageChanged);
+        // See ViewportMPR.tsx's identical listener for why: a measurement restored from a
+        // previous session has its cachedStats computed lazily on first real render rather than
+        // at restore time, and that render pass alone fires no event refreshMeasurements()
+        // already listens for, so without this the panel is stuck showing "—" for it.
+        const onAnnotationRendered = () => refreshMeasurements();
+        element.addEventListener(cornerstoneTools.Enums.Events.ANNOTATION_RENDERED, onAnnotationRendered);
 
         cleanupFns.push(() => {
           element.removeEventListener(Enums.Events.STACK_NEW_IMAGE, onImageChanged);
           element.removeEventListener(Enums.Events.VOI_MODIFIED, onImageChanged);
           element.removeEventListener(Enums.Events.CAMERA_MODIFIED, onImageChanged);
+          element.removeEventListener(cornerstoneTools.Enums.Events.ANNOTATION_RENDERED, onAnnotationRendered);
         });
       } catch (err) {
         console.error('Failed to set up stack viewport', err);

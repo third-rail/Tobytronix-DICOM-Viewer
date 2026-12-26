@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { Annotation } from '@cornerstonejs/tools/types';
-import { describeAnnotation, toMeasurement } from './measurementsSync';
+import type { Annotation, EventTypes } from '@cornerstonejs/tools/types';
+import { useViewerStore } from '../state/store';
+import { describeAnnotation, tagAnnotationSeries, toMeasurement } from './measurementsSync';
 
 function makeAnnotation(overrides: Partial<Annotation> = {}): Annotation {
   return {
@@ -103,5 +104,38 @@ describe('toMeasurement', () => {
   it('filters out unknown/future tool names not in the measurement allowlist', () => {
     const annotation = makeAnnotation({ metadata: { toolName: 'SomeFutureTool' } as Annotation['metadata'] });
     expect(toMeasurement(annotation)).toBeNull();
+  });
+});
+
+describe('tagAnnotationSeries', () => {
+  function makeEvent(annotation: Annotation, viewportId?: string): EventTypes.AnnotationAddedEventType {
+    return { detail: { annotation, viewportId } } as unknown as EventTypes.AnnotationAddedEventType;
+  }
+
+  it("sets metadata.seriesInstanceUID from the slot the annotation's viewport belongs to", () => {
+    useViewerStore.setState({
+      slots: [{ id: 'slot-0', kind: 'mpr-axial', seriesInstanceUID: 'series-abc' }],
+    });
+    const annotation = makeAnnotation({ metadata: { toolName: 'Length' } as Annotation['metadata'] });
+    tagAnnotationSeries(makeEvent(annotation, 'viewport-slot-0'));
+    expect((annotation.metadata as { seriesInstanceUID?: string }).seriesInstanceUID).toBe('series-abc');
+  });
+
+  it('does nothing when the event carries no viewportId (the restore path, which already set its own series)', () => {
+    useViewerStore.setState({
+      slots: [{ id: 'slot-0', kind: 'mpr-axial', seriesInstanceUID: 'series-abc' }],
+    });
+    const annotation = makeAnnotation({
+      metadata: { toolName: 'Length', seriesInstanceUID: 'series-restored' } as Annotation['metadata'],
+    });
+    tagAnnotationSeries(makeEvent(annotation, undefined));
+    expect((annotation.metadata as { seriesInstanceUID?: string }).seriesInstanceUID).toBe('series-restored');
+  });
+
+  it('does nothing when the viewport has no series assigned (e.g. a still-empty slot)', () => {
+    useViewerStore.setState({ slots: [{ id: 'slot-0', kind: 'empty' }] });
+    const annotation = makeAnnotation({ metadata: { toolName: 'Length' } as Annotation['metadata'] });
+    tagAnnotationSeries(makeEvent(annotation, 'viewport-slot-0'));
+    expect((annotation.metadata as { seriesInstanceUID?: string }).seriesInstanceUID).toBeUndefined();
   });
 });

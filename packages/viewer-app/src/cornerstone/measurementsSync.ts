@@ -1,6 +1,6 @@
 import { eventTarget } from '@cornerstonejs/core';
 import * as cornerstoneTools from '@cornerstonejs/tools';
-import type { Annotation } from '@cornerstonejs/tools/types';
+import type { Annotation, EventTypes } from '@cornerstonejs/tools/types';
 import { useViewerStore } from '../state/store';
 import { schedulePersistScanState } from '../platform/scanStateSync';
 import type { Measurement, MeasurementDetail } from '../types/dicom';
@@ -84,7 +84,9 @@ export function toMeasurement(annotation: Annotation): Measurement | null {
   };
 }
 
-function refreshMeasurements() {
+// Exported so ViewportMPR.tsx/Viewport2D.tsx can call this directly on their own element's
+// ANNOTATION_RENDERED event (see their own comment on that listener for why).
+export function refreshMeasurements() {
   const all = cornerstoneTools.annotation.state.getAllAnnotations();
   const measurements = all.map(toMeasurement).filter((m): m is Measurement => m !== null);
   useViewerStore.getState().setMeasurements(measurements);
@@ -93,12 +95,45 @@ function refreshMeasurements() {
   schedulePersistScanState();
 }
 
+// viewportId is always "viewport-<slotId>" (see ViewportMPR.tsx/Viewport2D.tsx) -- never anything
+// else, so parsing it back is safe rather than guessy.
+const VIEWPORT_ID_PREFIX = 'viewport-';
+
+/**
+ * Nothing in Cornerstone3D's own annotation-creation path (AnnotationTool.createAnnotation,
+ * viewport.getViewReference()) ever includes a DICOM seriesInstanceUID -- it's an app-level
+ * concept, not one of the library's. Every real annotation drawn through a tool therefore came in
+ * with no `metadata.seriesInstanceUID` at all, which meant `toMeasurement()` always reported an
+ * empty series for the panel, and -- the actual cause of annotations vanishing across a reload --
+ * `serializeAnnotations()` (annotationPersistence.ts) silently dropped every one of them, since it
+ * requires that field to know which reopened series an annotation belongs to. Only the unit tests
+ * passed, because their fake annotations set the field themselves.
+ *
+ * Tagged here, on ANNOTATION_ADDED, from which pane the annotation was actually drawn on --
+ * `event.detail.viewportId` is only present when a tool draws through a real enabled element (see
+ * Cornerstone3D's own triggerAnnotationAddedForElement vs. triggerAnnotationAddedForFOR, the path
+ * restoreAnnotations() uses, which carries no viewportId) -- so this never re-tags, or needs to,
+ * an annotation that's already being restored with its series already set.
+ */
+export function tagAnnotationSeries(event: EventTypes.AnnotationAddedEventType) {
+  const { annotation, viewportId } = event.detail;
+  if (!viewportId?.startsWith(VIEWPORT_ID_PREFIX)) return;
+  const slotId = viewportId.slice(VIEWPORT_ID_PREFIX.length);
+  const seriesInstanceUID = useViewerStore.getState().slots.find((slot) => slot.id === slotId)?.seriesInstanceUID;
+  if (!seriesInstanceUID) return;
+  (annotation.metadata as { seriesInstanceUID?: string }).seriesInstanceUID = seriesInstanceUID;
+}
+
 /** Keeps the app's measurements panel in sync with Cornerstone3D's global annotation state. */
 export function ensureMeasurementsSync() {
   if (listening) return;
   listening = true;
   const { Events } = cornerstoneTools.Enums;
-  for (const evt of [Events.ANNOTATION_ADDED, Events.ANNOTATION_MODIFIED, Events.ANNOTATION_REMOVED]) {
+  eventTarget.addEventListener(Events.ANNOTATION_ADDED, ((event: EventTypes.AnnotationAddedEventType) => {
+    tagAnnotationSeries(event);
+    refreshMeasurements();
+  }) as EventListener);
+  for (const evt of [Events.ANNOTATION_MODIFIED, Events.ANNOTATION_REMOVED]) {
     eventTarget.addEventListener(evt, refreshMeasurements);
   }
 }
