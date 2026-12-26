@@ -177,3 +177,30 @@ export function subscribeToSlabDrivingState(
   };
   return () => channel.close();
 }
+
+interface SlabDrivingStateRefreshRequest {
+  type: 'request-slab-driving-state-refresh';
+}
+
+/**
+ * Called from a 3D viewport right when Slab Match or "Slices in 3D" turns on, so a pop-out 3D
+ * view doesn't have to sit with nothing to show until the next time an MPR pane's camera/VOI/
+ * slice actually changes somewhere else -- broadcastSlabDrivingState above only fires from an MPR
+ * pane's own update, so without this, the first broadcast a freshly-subscribed listener sees
+ * could be arbitrarily far in the future (or never, if nothing on that pane moves again).
+ */
+export function requestSlabDrivingStateRefresh() {
+  const message: SlabDrivingStateRefreshRequest = { type: 'request-slab-driving-state-refresh' };
+  getBroadcastChannel().postMessage(message);
+}
+
+/** Called from an MPR pane, in whichever window currently renders it, to immediately re-send its
+ * current camera/slab-thickness state on request (see requestSlabDrivingStateRefresh) instead of
+ * waiting for its own next camera/VOI change. */
+export function listenForSlabDrivingStateRefreshRequests(onRequest: () => void): () => void {
+  const channel = getChannel();
+  channel.onmessage = (event: MessageEvent<SlabDrivingStateRefreshRequest>) => {
+    if (event.data?.type === 'request-slab-driving-state-refresh') onRequest();
+  };
+  return () => channel.close();
+}
