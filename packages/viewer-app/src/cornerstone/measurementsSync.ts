@@ -30,7 +30,14 @@ const ROI_DETAIL_STATS: { key: string; label: string; unitKey: string; defaultUn
   { key: 'stdDev', label: 'Std Dev', unitKey: 'modalityUnit', defaultUnit: '' },
 ];
 
-export function describeAnnotation(annotation: Annotation): { label: string; value: string; unit: string; details?: MeasurementDetail[] } {
+export interface DisplaySummary {
+  label: string;
+  value: string;
+  unit: string;
+  details?: MeasurementDetail[];
+}
+
+export function describeAnnotation(annotation: Annotation): DisplaySummary {
   const toolName = annotation.metadata?.toolName ?? 'Annotation';
   const statsByTarget = annotation.data?.cachedStats as Record<string, Record<string, unknown>> | undefined;
   const firstStats = statsByTarget ? Object.values(statsByTarget)[0] : undefined;
@@ -62,6 +69,18 @@ export function describeAnnotation(annotation: Annotation): { label: string; val
   if (typeof data?.label === 'string' && data.label.length > 0) {
     return { label: 'Note', value: data.label, unit: '' };
   }
+
+  // No cachedStats yet -- true for an annotation that was just restored or synced in from a
+  // pop-out and hasn't been rendered on a visible slice in this window (ANNOTATION_RENDERED,
+  // see ViewportMPR.tsx/Viewport2D.tsx, is what normally fills cachedStats in -- see PR #98).
+  // A value carried over for exactly this purpose (annotationPersistence.ts) stands in until
+  // that happens, so the panel/PDF/JSON never show a permanent dash for something that really
+  // does have a value, just not one Cornerstone has computed in this window yet. Deliberately a
+  // *separate* field from cachedStats (never merged into it) -- PR #98 already fixed a bug where
+  // a stale cachedStats key sitting next to a fresh one got read first.
+  const syncedDisplay = (data as { syncedDisplay?: DisplaySummary } | undefined)?.syncedDisplay;
+  if (syncedDisplay) return syncedDisplay;
+
   if (toolName === 'Angle' || toolName === 'CobbAngle') {
     return { label: 'Angle', value: '—', unit: 'deg' };
   }
@@ -111,12 +130,21 @@ const VIEWPORT_ID_PREFIX = 'viewport-';
  *
  * Tagged here, on ANNOTATION_ADDED, from which pane the annotation was actually drawn on --
  * `event.detail.viewportId` is only present when a tool draws through a real enabled element (see
- * Cornerstone3D's own triggerAnnotationAddedForElement vs. triggerAnnotationAddedForFOR, the path
- * restoreAnnotations() uses, which carries no viewportId) -- so this never re-tags, or needs to,
- * an annotation that's already being restored with its series already set.
+ * Cornerstone3D's own triggerAnnotationAddedForElement). `addAnnotation(annotation,
+ * frameOfReferenceUID)` -- the path restoreAnnotations()/popoutMeasurementSync.ts use for an
+ * annotation that already carries its own correct seriesInstanceUID -- takes
+ * triggerAnnotationAddedForFOR instead, which *does* include a viewportId: it fires once per
+ * viewport in any tool group that has this tool, for every one of them whose FrameOfReferenceUID
+ * matches the annotation's (see Cornerstone3D's own helpers/state.js). With more than one such
+ * viewport -- e.g. two MPR panes showing different series that happen to share a
+ * FrameOfReferenceUID -- this would otherwise fire several times for the one already-tagged
+ * annotation, each with a different viewportId, and the last one to run would silently retag it
+ * with whichever pane's series happened to be found last. Only ever tag an annotation that has no
+ * seriesInstanceUID yet, so a real draw's own tag can never be overwritten by this.
  */
 export function tagAnnotationSeries(event: EventTypes.AnnotationAddedEventType) {
   const { annotation, viewportId } = event.detail;
+  if ((annotation.metadata as { seriesInstanceUID?: string }).seriesInstanceUID) return;
   if (!viewportId?.startsWith(VIEWPORT_ID_PREFIX)) return;
   const slotId = viewportId.slice(VIEWPORT_ID_PREFIX.length);
   const seriesInstanceUID = useViewerStore.getState().slots.find((slot) => slot.id === slotId)?.seriesInstanceUID;

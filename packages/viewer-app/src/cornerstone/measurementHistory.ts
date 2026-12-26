@@ -207,6 +207,14 @@ export function withHistorySuppressed<T>(fn: () => T): T {
   }
 }
 
+/** Whether a withHistorySuppressed() block is currently running -- exported so
+ *  popoutMeasurementSync.ts can skip broadcasting an add/modify/remove that's part of a bulk
+ *  programmatic operation (closing a scan's removeAllAnnotations(), restoring a saved scan's
+ *  measurements) rather than a real user edit in this window. */
+export function isHistorySuppressed(): boolean {
+  return suppressed;
+}
+
 /** Discards all undo/redo state -- call whenever the loaded scan changes or closes, so steps from
  *  one scan never apply to another. */
 export function clearMeasurementHistory() {
@@ -218,7 +226,10 @@ export function clearMeasurementHistory() {
   syncAvailabilityToStore();
 }
 
-function rerenderAffectedViewports() {
+// Exported so popoutMeasurementSync.ts can force the same repaint after applying an incoming
+// change -- cornerstoneTools.annotation.state.triggerAnnotationModified() alone doesn't do this
+// (see that module's own comment on why) the way an undo/redo here already needed to.
+export function rerenderAffectedViewports() {
   try {
     cornerstoneTools.utilities.triggerAnnotationRenderForToolGroupIds([STACK_TOOL_GROUP_ID, MPR_TOOL_GROUP_ID]);
   } catch (err) {

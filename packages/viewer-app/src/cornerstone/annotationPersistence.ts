@@ -2,7 +2,7 @@ import * as cornerstoneTools from '@cornerstonejs/tools';
 import type { Annotation } from '@cornerstonejs/tools/types';
 import type { DicomInstance, DicomStudy } from '../types/dicom';
 import type { SerializedAnnotationEntry } from '../platform/scanState';
-import { MEASUREMENT_TOOL_NAMES } from './measurementsSync';
+import { MEASUREMENT_TOOL_NAMES, describeAnnotation } from './measurementsSync';
 
 function findInstanceByImageId(studies: DicomStudy[], imageId: string): DicomInstance | null {
   for (const study of studies) {
@@ -42,6 +42,10 @@ export function serializeAnnotationEntry(annotation: Annotation, studies: DicomS
   const seriesInstanceUID = (annotation.metadata as { seriesInstanceUID?: string } | undefined)?.seriesInstanceUID;
   if (!annotation.annotationUID || !toolName || !MEASUREMENT_TOOL_NAMES.has(toolName) || !seriesInstanceUID) return null;
 
+  // Computed from the live annotation, before cachedStats is stripped below -- see
+  // SerializedAnnotationEntry.displaySummary's own comment for why this is carried along.
+  const displaySummary = describeAnnotation(annotation);
+
   let data: Record<string, unknown>;
   let metadata: Record<string, unknown>;
   try {
@@ -79,6 +83,8 @@ export function serializeAnnotationEntry(annotation: Annotation, studies: DicomS
     toolName,
     seriesInstanceUID,
     ...(referencedSopInstanceUID ? { referencedSopInstanceUID } : {}),
+    // Skip it when it's already just the generic placeholder -- nothing useful to carry over.
+    ...(displaySummary.value !== '—' ? { displaySummary } : {}),
     data,
     metadata,
   };
@@ -126,6 +132,10 @@ export function buildAnnotationFromEntry(
     metadata.referencedImageId = imageId;
   }
 
+  const data = entry.displaySummary
+    ? { ...(entry.data as Record<string, unknown>), syncedDisplay: entry.displaySummary }
+    : entry.data;
+
   const annotation = {
     annotationUID: entry.annotationUID,
     highlighted: false,
@@ -133,12 +143,13 @@ export function buildAnnotationFromEntry(
     // the saved/broadcast keys could never match anything on the receiving side anyway) --
     // invalidated: true makes sure Cornerstone's own rendering code computes it fresh the moment
     // this annotation is first rendered, rather than showing no value at all until the user
-    // interacts with it.
+    // interacts with it. Until then, describeAnnotation() reads data.syncedDisplay (set just above,
+    // alongside -- never merged into -- cachedStats) so the panel shows a real value right away.
     invalidated: true,
     isLocked: false,
     isVisible: true,
     metadata,
-    data: entry.data,
+    data,
   } as unknown as Annotation;
 
   // addAnnotation's second argument selects which annotation group (keyed by FrameOfReferenceUID

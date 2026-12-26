@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { requestSlotData, listenForStudiesClosed } from '../platform/popoutChannel';
+import { requestInitialMeasurements } from '../cornerstone/popoutMeasurementSync';
 import { useViewerStore } from '../state/store';
 import type { ViewportKind } from '../state/store';
 import { VOI_CAPABLE_KINDS } from './toolbarShared';
@@ -51,6 +52,10 @@ export default function PopoutView({ slotId }: { slotId: string }) {
         useViewerStore.setState({
           slots: [{ id: 'popout', kind: kind as ViewportKind, seriesInstanceUID: series.seriesInstanceUID }],
         });
+        // Live sync (popoutMeasurementSync.ts) only mirrors add/modify/remove events going
+        // forward -- anything already drawn on this series before this window opened needs an
+        // explicit backfill request, answered by the main window with whatever it already has.
+        requestInitialMeasurements(series.seriesInstanceUID);
         setResolved({ kind: kind as ViewportKind, seriesInstanceUID: series.seriesInstanceUID });
       })
       .catch((err) => setError(err.message));
