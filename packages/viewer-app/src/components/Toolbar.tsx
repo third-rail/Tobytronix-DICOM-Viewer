@@ -1,7 +1,6 @@
-import type { ReactNode } from 'react';
 import { useRef } from 'react';
 import { useViewerStore, findSeries } from '../state/store';
-import type { LayoutPreset, ViewportKind } from '../state/store';
+import type { LayoutPreset } from '../state/store';
 import { setPrimaryTool, STACK_TOOL_GROUP_ID, MPR_TOOL_GROUP_ID } from '../cornerstone/toolGroups';
 import type { PrimaryToolName } from '../cornerstone/toolGroups';
 import { openAndLoad } from '../loaders/openAndIngest';
@@ -10,71 +9,25 @@ import { exportActiveViewportAsPdf } from '../export/pdfReport';
 import { exportMeasurementsJson } from '../export/annotationExport';
 import { applyWindowPreset, windowPresetsForModality } from '../cornerstone/windowPresets';
 import { toggleInvertForSlot } from '../cornerstone/invert';
+import { undoLastMeasurement, redoLastMeasurement } from '../cornerstone/measurementHistory';
+import { ToolButton, TOOL_ICONS, TOOL_LABELS, TOOL_TOOLTIPS, VOI_CAPABLE_KINDS, MEASUREMENT_TOOLS } from './toolbarShared';
 import {
-  IconAngle,
-  IconArrow,
   IconCloseStudy,
-  IconCrosshairs,
-  IconEllipseRoi,
   IconExportData,
   IconExportPdf,
   IconInvert,
-  IconLength,
   IconOpenFiles,
   IconOpenFolder,
-  IconPan,
   IconPanelLeft,
   IconPanelRight,
   IconReadout,
-  IconWindowLevel,
-  IconZoom,
+  IconRedo,
+  IconUndo,
 } from './icons';
 import VersionLabel from './VersionLabel';
 
-/** Slot kinds that are plain VOI-windowed views (window/level presets and invert both apply here) -- the 3D volume-render viewport uses a different, non-VOI rendering model instead. */
-const VOI_CAPABLE_KINDS: ViewportKind[] = ['stack', 'mpr-axial', 'mpr-sagittal', 'mpr-coronal'];
-
-const TOOL_LABELS: Record<PrimaryToolName, string> = {
-  WindowLevel: 'Window/Level',
-  Pan: 'Pan',
-  Zoom: 'Zoom',
-  Length: 'Length',
-  Angle: 'Angle',
-  EllipticalROI: 'Ellipse',
-  ArrowAnnotate: 'Arrow',
-  Crosshairs: 'Crosshairs',
-};
-
-/** Short usage hints shown as each tool button's tooltip, so a reader can tell what a tool does
-    and how to use it without opening a help doc. */
-const TOOL_TOOLTIPS: Record<PrimaryToolName, string> = {
-  WindowLevel: 'Window/Level: drag to adjust brightness and contrast',
-  Pan: 'Pan: drag to move the image (also works on the middle mouse button with any tool selected)',
-  Zoom: 'Zoom: drag to zoom in/out (also works on the right mouse button or scroll wheel with any tool selected)',
-  Crosshairs: 'Crosshairs: click an MPR pane to jump the other two planes to that point (MPR panes only)',
-  Length: 'Length: click-drag between two points to measure distance',
-  Angle: 'Angle: click-drag the first line, then click to place the second line\u2019s endpoint',
-  EllipticalROI: 'Ellipse: click-drag an oval to measure area, mean, max, min and std dev inside it',
-  ArrowAnnotate: 'Arrow: click-drag to draw an arrow, then type a label for it',
-};
-
 /** Tools that change how the image looks or is navigated, not tools that record a finding. */
 const VIEWING_TOOLS: PrimaryToolName[] = ['WindowLevel', 'Pan', 'Zoom', 'Crosshairs'];
-
-/** Tools that record a measurement or annotation, shown in the Measurements panel and exports.
-    RectangleROI is deliberately left off -- see the comment on ANNOTATION_TOOL_NAMES. */
-const MEASUREMENT_TOOLS: PrimaryToolName[] = ['Length', 'Angle', 'EllipticalROI', 'ArrowAnnotate'];
-
-const TOOL_ICONS: Record<PrimaryToolName, () => ReactNode> = {
-  WindowLevel: IconWindowLevel,
-  Pan: IconPan,
-  Zoom: IconZoom,
-  Length: IconLength,
-  Angle: IconAngle,
-  EllipticalROI: IconEllipseRoi,
-  ArrowAnnotate: IconArrow,
-  Crosshairs: IconCrosshairs,
-};
 
 const LAYOUTS: { id: LayoutPreset; label: string }[] = [
   { id: '1x1', label: '1×1' },
@@ -83,31 +36,6 @@ const LAYOUTS: { id: LayoutPreset; label: string }[] = [
   { id: '2x3', label: '2×3' },
   { id: 'mpr3d', label: 'MPR + 3D' },
 ];
-
-interface ToolButtonProps {
-  icon: ReactNode;
-  label: string;
-  onClick: () => void;
-  active?: boolean;
-  disabled?: boolean;
-  title?: string;
-}
-
-function ToolButton({ icon, label, onClick, active, disabled, title }: ToolButtonProps) {
-  return (
-    <button
-      type="button"
-      className={`tool-button ${active ? 'toggle-on' : ''}`}
-      onClick={onClick}
-      disabled={disabled}
-      title={title ?? label}
-      aria-pressed={active}
-    >
-      <span className="tool-button-icon">{icon}</span>
-      <span className="tool-button-label">{label}</span>
-    </button>
-  );
-}
 
 export default function Toolbar() {
   const primaryTool = useViewerStore((s) => s.primaryTool);
@@ -137,6 +65,8 @@ export default function Toolbar() {
   const isActiveInverted = !!activeSlotId && (invertedSlotIds[activeSlotId] ?? false);
   const readoutEnabled = useViewerStore((s) => s.readoutEnabled);
   const toggleReadout = useViewerStore((s) => s.toggleReadout);
+  const canUndoMeasurement = useViewerStore((s) => s.canUndoMeasurement);
+  const canRedoMeasurement = useViewerStore((s) => s.canRedoMeasurement);
 
   // Crosshairs is the only toolbar tool that's a real on/off toggle rather than a straight pick
   // from the list -- every other tool is "radio button" style (picking one always just makes it
@@ -235,6 +165,20 @@ export default function Toolbar() {
             />
           );
         })}
+        <ToolButton
+          icon={<IconUndo />}
+          label="Undo"
+          disabled={!canUndoMeasurement}
+          onClick={undoLastMeasurement}
+          title="Undo the last measurement change (Ctrl+Z)"
+        />
+        <ToolButton
+          icon={<IconRedo />}
+          label="Redo"
+          disabled={!canRedoMeasurement}
+          onClick={redoLastMeasurement}
+          title="Redo the last undone measurement change (Ctrl+Y)"
+        />
       </div>
 
       <div className="toolbar-group toolbar-group-window" role="group" aria-label="Window presets">

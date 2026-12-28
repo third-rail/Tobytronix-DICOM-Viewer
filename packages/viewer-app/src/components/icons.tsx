@@ -197,3 +197,21 @@ export function IconReadout() {
     </svg>
   );
 }
+
+export function IconUndo() {
+  return (
+    <svg {...base}>
+      <path d="M9 14 4 9l5-5" />
+      <path d="M4 9h10a6 6 0 0 1 6 6v1" />
+    </svg>
+  );
+}
+
+export function IconRedo() {
+  return (
+    <svg {...base}>
+      <path d="M15 14l5-5-5-5" />
+      <path d="M20 9H10a6 6 0 0 0-6 6v1" />
+    </svg>
+  );
+}

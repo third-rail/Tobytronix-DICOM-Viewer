@@ -7,6 +7,7 @@ import { clearThumbnailCache } from './thumbnail';
 import { useViewerStore } from '../state/store';
 import { notifyStudiesClosed } from '../platform/popoutChannel';
 import { flushPersistScanState } from '../platform/scanStateSync';
+import { clearMeasurementHistory, withHistorySuppressed } from '../cornerstone/measurementHistory';
 
 /**
  * Unloads the current dataset so another can be opened without restarting the app.
@@ -30,7 +31,11 @@ export function closeAllStudies() {
 
   getRenderingEngine(RENDERING_ENGINE_ID)?.destroy();
 
-  cornerstoneTools.annotation.state.removeAllAnnotations();
+  // Every removal below would otherwise look like a user deletion to measurementHistory.ts --
+  // closing a scan must not leave a pile of undo steps that bring back annotations whose series
+  // may not even be loaded anymore.
+  withHistorySuppressed(() => cornerstoneTools.annotation.state.removeAllAnnotations());
+  clearMeasurementHistory();
 
   clearVolumeCache();
   clearThumbnailCache();

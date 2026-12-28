@@ -45,6 +45,9 @@ describe('serializeAnnotations', () => {
         annotationUID: 'uid-1',
         toolName: 'Length',
         seriesInstanceUID: 'series-1',
+        // Computed from the live annotation before cachedStats is stripped below -- see
+        // SerializedAnnotationEntry.displaySummary's own comment for why.
+        displaySummary: { label: 'Length', value: '10.00', unit: 'mm' },
         // cachedStats is stripped, not kept -- see the next test.
         data: { cachedStats: {} },
         metadata: { toolName: 'Length', seriesInstanceUID: 'series-1' },
@@ -62,6 +65,14 @@ describe('serializeAnnotations', () => {
     ]);
     const [entry] = serializeAnnotations([]);
     expect(entry.data).toEqual({ handles: { points: [] }, cachedStats: {} });
+  });
+
+  it('omits displaySummary when the annotation has no computed value yet, rather than carry over a placeholder dash', () => {
+    getAllAnnotations.mockReturnValue([
+      { annotationUID: 'uid-1', metadata: { toolName: 'Angle', seriesInstanceUID: 'series-1' }, data: {} },
+    ]);
+    const [entry] = serializeAnnotations([]);
+    expect(entry).not.toHaveProperty('displaySummary');
   });
 
   it('drops navigation annotations (e.g. Crosshairs) that are not real measurements', () => {
@@ -126,6 +137,29 @@ describe('restoreAnnotations', () => {
     expect(restored).toBe(1);
     expect(addAnnotation).toHaveBeenCalledWith(
       expect.objectContaining({ annotationUID: 'uid-1', metadata: expect.objectContaining({ toolName: 'Length', seriesInstanceUID: 'series-1' }) }),
+      'for-1',
+    );
+  });
+
+  it('stashes a carried-over displaySummary onto data.syncedDisplay, never merging it into cachedStats itself', () => {
+    const studies = [study({ series: [{ seriesInstanceUID: 'series-1' } as DicomStudy['series'][number]] })];
+    restoreAnnotations(
+      [
+        {
+          annotationUID: 'uid-1',
+          toolName: 'Length',
+          seriesInstanceUID: 'series-1',
+          displaySummary: { label: 'Length', value: '12.35', unit: 'mm' },
+          data: { handles: {}, cachedStats: {} },
+          metadata: { FrameOfReferenceUID: 'for-1' },
+        },
+      ],
+      studies,
+    );
+    expect(addAnnotation).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: { handles: {}, cachedStats: {}, syncedDisplay: { label: 'Length', value: '12.35', unit: 'mm' } },
+      }),
       'for-1',
     );
   });

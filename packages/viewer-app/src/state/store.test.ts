@@ -182,3 +182,26 @@ describe('readoutEnabled', () => {
     expect(useViewerStore.getState().readoutEnabled).toBe(true);
   });
 });
+
+describe('shortcutsOpen', () => {
+  it('defaults to closed and flips with each toggle', () => {
+    expect(useViewerStore.getState().shortcutsOpen).toBe(false);
+
+    useViewerStore.getState().toggleShortcuts();
+    expect(useViewerStore.getState().shortcutsOpen).toBe(true);
+
+    useViewerStore.getState().toggleShortcuts();
+    expect(useViewerStore.getState().shortcutsOpen).toBe(false);
+  });
+
+  it('setShortcutsOpen sets the state directly regardless of its current value', () => {
+    useViewerStore.getState().setShortcutsOpen(true);
+    expect(useViewerStore.getState().shortcutsOpen).toBe(true);
+
+    useViewerStore.getState().setShortcutsOpen(true);
+    expect(useViewerStore.getState().shortcutsOpen).toBe(true);
+
+    useViewerStore.getState().setShortcutsOpen(false);
+    expect(useViewerStore.getState().shortcutsOpen).toBe(false);
+  });
+});

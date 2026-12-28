@@ -1,4 +1,5 @@
 import type { SeriesViewMemory } from '../state/store';
+import type { DisplaySummary } from '../cornerstone/measurementsSync';
 
 const DB_NAME = 'dicom-viewer-scan-state';
 const STORE_NAME = 'state';
@@ -11,6 +12,11 @@ export interface SerializedAnnotationEntry {
    *  of the raw imageId, which is assigned fresh by the DICOM loader every time files are read and
    *  never survives a reload. Used to remap to that same image's new imageId on restore. */
   referencedSopInstanceUID?: string;
+  /** The panel/PDF/JSON value computed from the live annotation at serialize time, carried along
+   *  so a restored or synced-in annotation shows a real value immediately instead of "-" until
+   *  Cornerstone happens to render it on a visible slice in this window. Never written into
+   *  data.cachedStats itself -- see describeAnnotation()'s own comment on why. */
+  displaySummary?: DisplaySummary;
   data: unknown;
   metadata: Record<string, unknown>;
 }

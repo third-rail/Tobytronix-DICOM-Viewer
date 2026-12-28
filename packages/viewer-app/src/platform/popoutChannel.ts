@@ -1,7 +1,7 @@
 import cornerstoneDICOMImageLoader from '@cornerstonejs/dicom-image-loader';
 import type { Types } from '@cornerstonejs/core';
 import { useViewerStore, findSeries } from '../state/store';
-import type { ViewportKind } from '../state/store';
+import type { SeriesViewMemory, ViewportKind } from '../state/store';
 import type { DicomInstance, DicomSeries, DicomStudy } from '../types/dicom';
 
 /**
@@ -18,6 +18,13 @@ interface SlotDataResponse {
   study: DicomStudy;
   series: DicomSeries;
   blobs: Blob[];
+  /** The main window's own remembered window/level + slice position for this series, as of the
+   * moment the pop-out asked for it -- undefined if the user hasn't touched that pane yet. Without
+   * this, a pop-out's own store starts with an empty seriesViewMemory (it never calls
+   * restoreSeriesViewMemory the way reopening a scan does), so the popped-out viewport would reset
+   * to the volume's native window/level and first slice instead of matching what was on screen in
+   * the main window the instant before it was popped out. */
+  viewMemory?: SeriesViewMemory;
 }
 
 interface SlotDataRequest {
@@ -81,6 +88,7 @@ export function listenForPopoutRequests() {
       study: found.study,
       series: found.series,
       blobs,
+      viewMemory: useViewerStore.getState().seriesViewMemory[found.series.seriesInstanceUID],
     };
     channel.postMessage(response);
   };
@@ -90,7 +98,7 @@ export function listenForPopoutRequests() {
 export function requestSlotData(
   slotId: string,
   timeoutMs = 5000,
-): Promise<{ kind: string; study: DicomStudy; series: DicomSeries }> {
+): Promise<{ kind: string; study: DicomStudy; series: DicomSeries; viewMemory?: SeriesViewMemory }> {
   return new Promise((resolve, reject) => {
     const channel = getChannel();
     const timer = setTimeout(() => {
@@ -111,6 +119,7 @@ export function requestSlotData(
         kind: event.data.kind,
         study: event.data.study,
         series: { ...event.data.series, instances },
+        viewMemory: event.data.viewMemory,
       });
       channel.close();
     };

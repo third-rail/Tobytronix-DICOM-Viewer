@@ -3,6 +3,8 @@ import { useViewerStore } from '../state/store';
 import { ensureCornerstoneInitialized } from '../cornerstone/init';
 import { createStackToolGroup, createMprToolGroup, createVolume3dToolGroup, setPrimaryTool, STACK_TOOL_GROUP_ID, MPR_TOOL_GROUP_ID } from '../cornerstone/toolGroups';
 import { ensureMeasurementsSync } from '../cornerstone/measurementsSync';
+import { ensureMeasurementHistory } from '../cornerstone/measurementHistory';
+import { ensurePopoutMeasurementSync } from '../cornerstone/popoutMeasurementSync';
 import { installKeyboardShortcuts } from '../cornerstone/keyboardShortcuts';
 import { listenForPopoutRequests } from '../platform/popoutChannel';
 import { isElectron } from '../platform/platform';
@@ -16,6 +18,7 @@ import ViewportGrid from './ViewportGrid';
 import PopoutView from './PopoutView';
 import VersionLabel from './VersionLabel';
 import ArrowLabelPrompt from './ArrowLabelPrompt';
+import ShortcutsOverlay from './ShortcutsOverlay';
 
 export default function App() {
   const studies = useViewerStore((s) => s.studies);
@@ -47,6 +50,12 @@ export default function App() {
       setPrimaryTool(STACK_TOOL_GROUP_ID, useViewerStore.getState().primaryTool);
       setPrimaryTool(MPR_TOOL_GROUP_ID, useViewerStore.getState().primaryTool);
       ensureMeasurementsSync();
+      ensureMeasurementHistory();
+      // Runs in every window, including pop-outs: a pop-out-drawn measurement must reach the main
+      // window to be saved/undo-tracked there, and a main-window measurement must reach any open
+      // pop-out of the same series so it doesn't look stale. Called after ensureMeasurementsSync()
+      // so an annotation's seriesInstanceUID is already tagged by the time this broadcasts it.
+      ensurePopoutMeasurementSync();
       if (!popoutSlotId) {
         listenForPopoutRequests();
         // Shortcuts key off activeSlotId, which pop-out windows never set (their viewport uses
@@ -76,6 +85,7 @@ export default function App() {
       <>
         <EmptyState />
         <VersionLabel floating />
+        <ShortcutsOverlay />
       </>
     );
   }
@@ -89,6 +99,7 @@ export default function App() {
         {rightPanelOpen && <RightPanel />}
       </div>
       <ArrowLabelPrompt />
+      <ShortcutsOverlay />
     </div>
   );
 }

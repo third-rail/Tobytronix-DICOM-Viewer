@@ -74,6 +74,23 @@ describe('describeAnnotation', () => {
     const annotation = makeAnnotation({ metadata: { toolName: 'Angle' } as Annotation['metadata'] });
     expect(describeAnnotation(annotation)).toEqual({ label: 'Angle', value: '—', unit: 'deg' });
   });
+
+  it('falls back to a carried-over display value when cachedStats is empty (a restored or synced-in annotation not yet rendered in this window)', () => {
+    const annotation = makeAnnotation({
+      data: { cachedStats: {}, syncedDisplay: { label: 'Length', value: '12.35', unit: 'mm' } } as Annotation['data'],
+    });
+    expect(describeAnnotation(annotation)).toEqual({ label: 'Length', value: '12.35', unit: 'mm' });
+  });
+
+  it('prefers real cachedStats over a carried-over display value once Cornerstone has actually computed it', () => {
+    const annotation = makeAnnotation({
+      data: {
+        cachedStats: { target1: { length: 20, unit: 'mm' } },
+        syncedDisplay: { label: 'Length', value: '12.35', unit: 'mm' },
+      } as Annotation['data'],
+    });
+    expect(describeAnnotation(annotation)).toEqual({ label: 'Length', value: '20.00', unit: 'mm' });
+  });
 });
 
 describe('toMeasurement', () => {
@@ -137,5 +154,30 @@ describe('tagAnnotationSeries', () => {
     const annotation = makeAnnotation({ metadata: { toolName: 'Length' } as Annotation['metadata'] });
     tagAnnotationSeries(makeEvent(annotation, 'viewport-slot-0'));
     expect((annotation.metadata as { seriesInstanceUID?: string }).seriesInstanceUID).toBeUndefined();
+  });
+
+  it('never overwrites an already-tagged annotation, even when ANNOTATION_ADDED fires again for a different viewport sharing the same FrameOfReferenceUID', () => {
+    // Cornerstone's own addAnnotation(annotation, frameOfReferenceUID) path (restoreAnnotations(),
+    // popoutMeasurementSync.ts) fires ANNOTATION_ADDED once per tool-group viewport whose
+    // FrameOfReferenceUID matches the annotation's -- two panes on two different series that
+    // happen to share one FrameOfReferenceUID (e.g. two series from the same study) would
+    // otherwise cause the second firing's viewport/series to silently replace the first,
+    // correct one.
+    useViewerStore.setState({
+      slots: [
+        { id: 'slot-0', kind: 'mpr-axial', seriesInstanceUID: 'series-a' },
+        { id: 'slot-1', kind: 'mpr-axial', seriesInstanceUID: 'series-b' },
+      ],
+    });
+    const annotation = makeAnnotation({
+      metadata: { toolName: 'Length', seriesInstanceUID: 'series-a' } as Annotation['metadata'],
+    });
+    // The already-correct first firing (e.g. restoreAnnotations()/popoutMeasurementSync.ts already
+    // set this before calling addAnnotation).
+    tagAnnotationSeries(makeEvent(annotation, 'viewport-slot-0'));
+    // A second, spurious firing for an unrelated pane sharing the FrameOfReferenceUID.
+    tagAnnotationSeries(makeEvent(annotation, 'viewport-slot-1'));
+
+    expect((annotation.metadata as { seriesInstanceUID?: string }).seriesInstanceUID).toBe('series-a');
   });
 });

@@ -9,6 +9,7 @@ import {
 } from '../platform/scanHistory';
 import { loadScanState } from '../platform/scanState';
 import { restoreAnnotations } from '../cornerstone/annotationPersistence';
+import { clearMeasurementHistory, withHistorySuppressed } from '../cornerstone/measurementHistory';
 import { ingestLocalFiles } from './localFiles';
 
 /** Parses raw file bytes into studies and merges them into the app store, with loading/error state. */
@@ -46,7 +47,10 @@ async function applyHistoryEntry(entryId: string): Promise<void> {
   if (!saved) return;
   const { studies, restoreSeriesViewMemory } = useViewerStore.getState();
   restoreSeriesViewMemory(saved.seriesViewMemory, studies);
-  restoreAnnotations(saved.annotations, studies);
+  // Restoring saved measurements must not itself become an undo step, and nothing from before
+  // this scan was opened should still be sitting on the stacks.
+  withHistorySuppressed(() => restoreAnnotations(saved.annotations, studies));
+  clearMeasurementHistory();
 }
 
 /**
